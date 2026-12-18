@@ -102,6 +102,7 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .hist-item.atual{border-color:var(--amber)}
 .badge{font-family:var(--mono);font-size:11px;color:var(--amber);border:1px solid var(--amber);border-radius:99px;padding:0 7px}
 .mini{padding:3px 9px;font-size:12px}
+.thumb .capa-mini{position:absolute;right:6px;bottom:6px;width:38%;height:auto;object-fit:cover;aspect-ratio:9/16;border:2px solid var(--amber);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
 .mover{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .alca{cursor:grab;user-select:none;padding:2px 6px;color:var(--mute);font-size:18px;line-height:1}
 .scene.arrastando{opacity:.45}
@@ -232,7 +233,7 @@ function renderRoteiro(){
   const g = $("#cenas");
   S.cenas.forEach((c,i)=>{
     const d = document.createElement("article"); d.className="panel scene"; d.dataset.i=i;
-    const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
+    const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>${c.capaImg?`<img class="capa-mini" src="${c.capaImg}" alt="Capa da cena ${i+1}" title="Capa definida">`:""}` : c.capaImg ? `<img src="${c.capaImg}" alt="Capa da cena ${i+1}"><span class="tag">capa</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
     d.innerHTML = `<div class="thumb">${media}</div>
     <div>
       <div class="row" style="justify-content:space-between;gap:6px"><h3 style="margin:0">Cena ${i+1} · ${esc(c.plano)}</h3>
@@ -438,7 +439,28 @@ function ligaMusica(){
   });
 }
 
-// ---- rolo de filme: mini painel que passa os quadros, um por um; dá para apagar, incluir e editar ----
+// ---- rolo de filme: mini painel que passa os quadros, um por um; dá para apagar e incluir ----
+// extrai de novo o quadro do clipe, agora em resolução cheia (os do rolo são miniaturas)
+function quadroCheio(url,tempo){
+  return new Promise((res,rej)=>{
+    const v=document.createElement("video"); v.muted=true; v.preload="auto"; v.playsInline=true; v.src=url;
+    v.onerror=()=>rej(new Error("não consegui abrir o clipe"));
+    v.onloadedmetadata=()=>{
+      if(!v.videoWidth) return rej(new Error("clipe sem imagem"));
+      const fim=()=>{ v.removeEventListener("seeked",fim); try{ res({full:redimensiona(v,v.videoWidth,v.videoHeight,1920,.92)}); }catch(e){ rej(e); } v.removeAttribute("src"); v.load(); };
+      v.addEventListener("seeked",fim); v.currentTime=tempo; setTimeout(()=>v.removeEventListener("seeked",fim)||fim(),3000);
+    };
+  });
+}
+// baixa o quadro como JPG e grava uma versão menor como capa da cena
+async function exportaCapa(f,cenaAlvo){
+  let full=f.full;
+  if(!full){ if(!clips[f.cena-1]) throw new Error("o clipe dessa cena não está anexado"); full=(await quadroCheio(clips[f.cena-1],f.t)).full; }
+  const a=document.createElement("a"); a.href=full; a.download="capa-cena"+(cenaAlvo+1)+".jpg"; document.body.appendChild(a); a.click(); a.remove();
+  const im=new Image(); await new Promise((ok,no)=>{ im.onload=ok; im.onerror=()=>no(new Error("imagem ilegível")); im.src=full; });
+  S.cenas[cenaAlvo].capaImg=redimensiona(im,im.naturalWidth,im.naturalHeight,540,.8);
+  save();
+}
 let roloTimer = null, roloGen = 0, roloQuadros = null, roloAssin = "";   // quadros ficam em cache até os clipes mudarem
 const assinClips = () => S.cenas.map((c,i)=>clips[i]||"").join("|");
 function fecharRolo(){ roloGen++; clearInterval(roloTimer); roloTimer=null; $("#rolo")?.remove(); }
@@ -454,7 +476,7 @@ function quadrosDe(url, n, geracao){
       const g=c.getContext("2d");
       for(let k=0;k<n && geracao===roloGen;k++){
         await new Promise(r=>{ const fim=()=>{ v.removeEventListener("seeked",fim); r(); }; v.addEventListener("seeked",fim); v.currentTime=Math.min(d-0.05,(k+0.5)*d/n); setTimeout(fim,2500); });
-        try{ g.drawImage(v,0,0,c.width,c.height); out.push(c.toDataURL("image/jpeg",.65)); }catch(e){}
+        try{ g.drawImage(v,0,0,c.width,c.height); out.push({src:c.toDataURL("image/jpeg",.65),t:v.currentTime}); }catch(e){}
       }
       v.removeAttribute("src"); v.load();
       res(out);
@@ -462,11 +484,14 @@ function quadrosDe(url, n, geracao){
   });
 }
 // imagem de uma pasta -> quadro com 168 px de altura
+function redimensiona(fonte,w0,h0,altura,q){
+  const h=Math.min(altura,h0), c=document.createElement("canvas"); c.height=h; c.width=Math.max(1,Math.round(h*w0/h0));
+  c.getContext("2d").drawImage(fonte,0,0,c.width,c.height); return c.toDataURL("image/jpeg",q);
+}
 function imagemParaQuadro(file){
   return new Promise((res,rej)=>{
     const url=URL.createObjectURL(file), im=new Image();
-    im.onload=()=>{ const c=document.createElement("canvas"); c.height=168; c.width=Math.max(1,Math.round(168*im.naturalWidth/im.naturalHeight));
-      c.getContext("2d").drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg",.75)); };
+    im.onload=()=>{ const r={src:redimensiona(im,im.naturalWidth,im.naturalHeight,168,.75),full:redimensiona(im,im.naturalWidth,im.naturalHeight,1920,.92)}; URL.revokeObjectURL(url); res(r); };
     im.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error(file.name)); };
     im.src=url;
   });
@@ -479,7 +504,7 @@ async function abrirRolo(){
   const box=document.createElement("div"); box.className="rolo"; box.id="rolo"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Rolo de filme");
   box.innerHTML=`<div class="rolo-top"><span id="roloInfo">Extraindo quadros…</span><span><button class="btn ghost small" id="roloPlay">Pausar</button> <button class="btn ghost small" id="roloX">Fechar</button></span></div>
   <div class="rolo-tira"><div class="rolo-faixa" id="roloFaixa"></div><i class="rolo-mira"></i></div>
-  <div class="rolo-ferr"><button class="btn ghost small" id="roloDel" disabled>Apagar</button><label class="btn ghost small filebtn">Incluir<input type="file" accept="image/*" multiple id="roloAdd" hidden></label><button class="btn ghost small" id="roloReset">Restaurar</button></div>`;
+  <div class="rolo-ferr"><button class="btn ghost small" id="roloDel" disabled>Apagar</button><label class="btn ghost small filebtn">Incluir<input type="file" accept="image/*" multiple id="roloAdd" hidden></label><button class="btn ghost small" id="roloCapa" disabled title="Baixa o quadro como JPG e usa como capa da cena">Exportar capa</button><button class="btn ghost small" id="roloReset">Restaurar</button></div>`;
   document.body.appendChild(box);
   $("#roloX").onclick=fecharRolo;
 
@@ -488,7 +513,7 @@ async function abrirRolo(){
   else {
     frames=[];
     for(const i of ids){
-      for(const src of await quadrosDe(clips[i],8,geracao)) frames.push({src,cena:i+1});
+      for(const q of await quadrosDe(clips[i],8,geracao)) frames.push({src:q.src,t:q.t,cena:i+1});
       if(geracao!==roloGen) return;
     }
     roloQuadros=frames; roloAssin=assinClips();
@@ -497,7 +522,7 @@ async function abrirRolo(){
   const faixa=$("#roloFaixa"), info=$("#roloInfo");
   let k=0, sel=-1, tocando=false;
   const pinta=()=>{ faixa.innerHTML=frames.map((f,j)=>`<img src="${f.src}" alt="Quadro ${j+1}" data-k="${j}">`).join(""); };
-  const botoes=()=>{ $("#roloDel").disabled=sel<0; };
+  const botoes=()=>{ $("#roloDel").disabled=$("#roloCapa").disabled=sel<0; };
   const ir=n=>{
     if(!frames.length){ info.textContent="Sem quadros. Use Incluir ou Restaurar."; faixa.style.transform="none"; return; }
     k=((n%frames.length)+frames.length)%frames.length;
@@ -521,9 +546,20 @@ async function abrirRolo(){
   $("#roloAdd").onchange=async e=>{
     const arqs=[...e.target.files]; e.target.value=""; if(!arqs.length) return;
     const pos=sel>=0?sel+1:frames.length; let n=0;
-    for(const f of arqs){ try{ frames.splice(pos+n,0,{src:await imagemParaQuadro(f),cena:0}); n++; }catch(err){ toast("Não consegui ler "+err.message); } }
+    for(const f of arqs){ try{ frames.splice(pos+n,0,{...await imagemParaQuadro(f),cena:0}); n++; }catch(err){ toast("Não consegui ler "+err.message); } }
     if(!n) return;
     pausa(); sel=-1; pinta(); botoes(); ir(pos); toast(n+(n>1?" quadros incluídos":" quadro incluído"));
+  };
+  $("#roloCapa").onclick=async()=>{
+    if(sel<0) return;
+    // quadro de clipe: capa da própria cena; imagem incluída: capa da cena do quadro de clipe anterior
+    let alvo=frames[sel].cena-1;
+    if(alvo<0){ for(let j=sel-1;j>=0&&alvo<0;j--) alvo=frames[j].cena-1; if(alvo<0) alvo=frames.find(x=>x.cena>0)?.cena-1; }
+    if(alvo==null||alvo<0||isNaN(alvo)) return toast("Não achei a cena para esta capa");
+    $("#roloCapa").disabled=true;
+    try{ await exportaCapa(frames[sel],alvo); toast("Capa da cena "+(alvo+1)+" definida e baixada (capa-cena"+(alvo+1)+".jpg)"); renderRoteiro(); }
+    catch(err){ toast("Não consegui exportar: "+err.message); }
+    botoes();
   };
   $("#roloReset").onclick=()=>{ roloQuadros=null; abrirRolo(); };
 
@@ -668,7 +704,7 @@ function abrirAjuda(){
   <h3>2 · Clipes e montagem</h3>
   <dl>
     <dt>Tocar sequência</dt><dd>Reproduz os clipes anexados, na ordem das cenas.</dd>
-    <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b> ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
+    <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b> ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Exportar capa</b> baixa o quadro selecionado como JPG em resolução cheia e o usa como capa da cena (aparece no cartão da cena). <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
     <dt>Montar vídeo final</dt><dd>Só na versão com servidor Go. Iguala o formato (1080×1920, 24 fps), corta cada clipe em 4 s, junta tudo, mistura as músicas e gera o <code>curta.mp4</code>.</dd>
     <dt>Copiar script do FFmpeg</dt><dd>Para quem usa só o navegador: copia os comandos que fazem essa montagem no seu computador.</dd>
     <dt>Ouvir prévia com música</dt><dd>Toca os clipes em sequência (4 s cada) com as músicas entrando nos segundos definidos e o volume do áudio original. Serve para conferir antes de montar; o resultado final pode diferir um pouco (fade e limitador).</dd>
