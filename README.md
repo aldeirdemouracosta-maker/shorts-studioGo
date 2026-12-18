@@ -15,8 +15,8 @@ Você escreve o roteiro em cenas, copia o prompt de cada cena para o gerador de 
 | Histórico, renomear, duplicar, excluir | Sim | Sim |
 | Mesclar projetos | Só as cenas | Cenas, clipes e vídeos finais |
 | Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/projetos/<id>/clipes/` |
-| Rolo de filme (apagar, incluir, editar quadros) | Sim | Sim |
-| Músicas de fundo (várias) | Prévia e comando do FFmpeg | Mistura sozinho |
+| Rolo de filme (apagar e incluir quadros) | Sim | Sim |
+| Músicas de fundo (várias) | Prévia com música e comando do FFmpeg | Prévia e mistura sozinho |
 | Montar `curta.mp4` | Só copia o script do FFmpeg | Monta sozinho (precisa de FFmpeg) |
 | Postar no YouTube | Não | Sim, com agendamento |
 
@@ -42,7 +42,7 @@ Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, cor
 
 **Histórico e mesclagem:** os botões *Histórico* e *Ajuda* ficam no topo. Ao mesclar, as músicas de fundo não são copiadas, e os vídeos finais só são juntados se todos os projetos escolhidos tiverem um.
 
-**Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar, incluir imagens e editar (brilho, contraste, saturação, girar). A edição vale para o rolo, não altera os clipes nem a montagem.
+**Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar quadros e incluir imagens de uma pasta. A mudança vale para o rolo, não altera os clipes nem a montagem.
 
 ### Postar no YouTube
 

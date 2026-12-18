@@ -79,10 +79,6 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .rolo-faixa img.on{filter:none;outline:2px solid var(--amber);outline-offset:-2px}
 .rolo-ferr{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px}
 .rolo-ferr .btn{padding:2px 9px;font-size:11px}
-.rolo-edit{display:grid;gap:6px;padding:6px 8px 8px;border-top:1px solid var(--line)}
-.rolo-edit[hidden]{display:none}
-.rolo-edit label{text-transform:none;letter-spacing:0;font-size:11px;color:var(--ink);margin:0}
-.rolo-edit input[type=range]{width:100%;padding:0;accent-color:var(--amber)}
 .rolo-faixa img.sel{outline:2px solid var(--ok);outline-offset:-2px}
 .rolo-faixa img.on.sel{outline-color:var(--amber)}
 .rolo-mira{position:absolute;top:0;bottom:0;left:50%;width:0;border-left:1px dashed rgba(232,162,58,.5);pointer-events:none}
@@ -201,7 +197,7 @@ const fullPrompt = i => S.estilo + " " + S.cenas[i].prompt;
 
 let cur = "roteiro";
 function tab(n){
-  cur = n; fecharRolo();
+  cur = n; fecharRolo(); paraPrevia();
   for(const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", b.dataset.tab===n);
   for(const s of ["roteiro","montagem","publicar"]) $("#"+s).hidden = s!==n;
   if(n==="montagem") renderMontagem();
@@ -222,14 +218,13 @@ function renderRoteiro(){
   <div class="panel two">
     <div><label for="estilo">Bloco de estilo (vai no início de todo prompt)</label><textarea id="estilo">${esc(S.estilo)}</textarea></div>
     <div><label for="neg">Prompt negativo</label><textarea id="neg">${esc(S.negativo)}</textarea>
-      <div class="actions"><button class="btn ghost small" id="addScene">+ Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button><button class="btn ghost small" id="reset">Restaurar exemplo</button></div></div>
+      <div class="actions"><button class="btn ghost small" id="addScene">+ Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button></div></div>
   </div>
   <div class="grid" id="cenas"></div>`;
   $("#estilo").oninput = e=>{ S.estilo=e.target.value; save(); };
   $("#neg").oninput = e=>{ S.negativo=e.target.value; save(); };
   $("#addScene").onclick = ()=>{ S.cenas.push({plano:"Novo plano",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}); save(); renderRoteiro(); stats(); };
   $("#copyAll").onclick = ()=> copy(S.cenas.map((c,i)=>`CENA ${i+1} — ${c.plano}\n${fullPrompt(i)}\nNEGATIVO: ${S.negativo}`).join("\n\n"));
-  $("#reset").onclick = ()=>{ S=normaliza(clone(DEFAULT)); save(); renderRoteiro(); stats(); toast("Exemplo restaurado"); };
   const g = $("#cenas");
   S.cenas.forEach((c,i)=>{
     const d = document.createElement("article"); d.className="panel scene";
@@ -335,6 +330,7 @@ function painelMusica(){
     <p class="sub" style="margin:6px 0 10px">Cada faixa começa no segundo que você definir e pode repetir até o fim do vídeo. Use várias para trocar de música ao longo do vídeo. Elas entram na montagem final.</p>
     <label for="volOrig" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)">Volume do áudio original dos clipes: <output id="volOrigV">${S.volOriginal}</output>%</label>
     <input type="range" id="volOrig" min="0" max="100" value="${S.volOriginal}">
+    <div class="actions"><button class="btn small" id="previaMix">Ouvir prévia com música</button><button class="btn ghost small" id="previaPara" hidden>Parar prévia</button></div>
     <ul class="faixas">${lista||'<li class="sub">Nenhuma música ainda.</li>'}</ul>
     ${API?"":`<div id="cmdMusica" style="margin-top:10px"></div>`}
   </div>`;
@@ -345,9 +341,43 @@ function mostraCmdMusica(){
   el.innerHTML=c?`<p class="sub" style="margin:0">Sem o servidor Go, rode este comando na pasta com <code>curta.mp4</code> e as músicas (ele usa os nomes dos arquivos):</p><div class="actions"><button class="btn small" id="cpMus">Copiar comando</button></div><pre></pre>`:"";
   if(c){ $("pre",el).textContent=c; $("#cpMus").onclick=()=>copy(c); }
 }
+// prévia: toca os clipes (4 s cada) e, junto, cada faixa no segundo em que ela começa
+let previa=null;
+function paraPrevia(){
+  if(!previa) return;
+  previa.timers.forEach(clearTimeout); previa.audios.forEach(a=>a.pause());
+  previa=null; $("#previaMix")&&($("#previaMix").disabled=false); $("#previaPara")&&($("#previaPara").hidden=true);
+  const v=$("#pl video"); if(v) v.pause();
+}
+function iniciaPrevia(){
+  const ids=S.cenas.map((c,i)=>i).filter(i=>clips[i]);
+  if(!ids.length) return toast("Anexe clipes para ouvir a prévia");
+  const faixas=S.musicas.filter(t=>mus[t.id]);
+  if(!faixas.length) return toast("Adicione uma música (ou use Trocar nas que não estão anexadas)");
+  paraPrevia(); fecharRolo();
+  const st={timers:[],audios:[]}; previa=st;
+  $("#previaMix").disabled=true; $("#previaPara").hidden=false;
+  let k=0;
+  const proximo=()=>{
+    if(previa!==st) return;
+    if(k>=ids.length) return paraPrevia();
+    const pl=$("#pl"), i=ids[k++];
+    pl.innerHTML=`<video src="${clips[i]}" playsinline autoplay controls></video>`;
+    const v=$("video",pl); v.volume=Math.min(1,Math.max(0,S.volOriginal/100));
+    let fim=false; const passa=()=>{ if(!fim){ fim=true; proximo(); } };
+    v.onended=passa; v.ontimeupdate=()=>{ if(v.currentTime>=4) passa(); };
+    for(const s of document.querySelectorAll("#seq span")) s.classList.toggle("on",+s.dataset.n===i);
+  };
+  faixas.forEach(t=>{
+    const a=new Audio(mus[t.id]); a.loop=!!t.repetir; a.volume=Math.min(1,Math.max(0,t.volume/100)); st.audios.push(a);
+    st.timers.push(setTimeout(()=>{ if(previa===st) a.play().catch(()=>toast("O navegador bloqueou o áudio")); },Math.max(0,t.inicio)*1000));
+  });
+  proximo();
+}
 function ligaMusica(){
   const box=$("#musicaBox"); if(!box) return;
   mostraCmdMusica();
+  $("#previaMix").onclick=iniciaPrevia; $("#previaPara").onclick=paraPrevia;
   $("#addMusica").onchange=async e=>{
     for(const f of e.target.files){
       if(S.musicas.length>=10){ toast("No máximo 10 músicas"); break; }
@@ -410,21 +440,6 @@ function imagemParaQuadro(file){
     im.src=url;
   });
 }
-// aplica brilho, contraste, saturação e giros de 90° e devolve o quadro novo
-function editaQuadro(src,o){
-  return new Promise((res,rej)=>{
-    const im=new Image();
-    im.onload=()=>{
-      const gira=o.giros%2===1, w=gira?im.naturalHeight:im.naturalWidth, h=gira?im.naturalWidth:im.naturalHeight;
-      const c=document.createElement("canvas"); c.width=w; c.height=h;
-      const g=c.getContext("2d"); g.filter=`brightness(${o.brilho}%) contrast(${o.contraste}%) saturate(${o.sat}%)`;
-      g.translate(w/2,h/2); g.rotate(o.giros*Math.PI/2); g.drawImage(im,-im.naturalWidth/2,-im.naturalHeight/2);
-      res(c.toDataURL("image/jpeg",.85));
-    };
-    im.onerror=()=>rej(new Error("quadro ilegível"));
-    im.src=src;
-  });
-}
 async function abrirRolo(){
   fecharRolo();
   const ids=S.cenas.map((c,i)=>i).filter(i=>clips[i]);
@@ -433,13 +448,7 @@ async function abrirRolo(){
   const box=document.createElement("div"); box.className="rolo"; box.id="rolo"; box.setAttribute("role","dialog"); box.setAttribute("aria-label","Rolo de filme");
   box.innerHTML=`<div class="rolo-top"><span id="roloInfo">Extraindo quadros…</span><span><button class="btn ghost small" id="roloPlay">Pausar</button> <button class="btn ghost small" id="roloX">Fechar</button></span></div>
   <div class="rolo-tira"><div class="rolo-faixa" id="roloFaixa"></div><i class="rolo-mira"></i></div>
-  <div class="rolo-ferr"><button class="btn ghost small" id="roloDel" disabled>Apagar</button><label class="btn ghost small filebtn">Incluir<input type="file" accept="image/*" multiple id="roloAdd" hidden></label><button class="btn ghost small" id="roloEd" disabled>Editar</button><button class="btn ghost small" id="roloReset">Restaurar</button></div>
-  <div class="rolo-edit" id="roloEdit" hidden>
-    <label>Brilho <output>100</output>%<input type="range" min="40" max="180" value="100" data-e="brilho"></label>
-    <label>Contraste <output>100</output>%<input type="range" min="40" max="180" value="100" data-e="contraste"></label>
-    <label>Saturação <output>100</output>%<input type="range" min="0" max="200" value="100" data-e="sat"></label>
-    <div class="actions" style="margin:0"><button class="btn ghost small mini" id="edGira">Girar 90°</button><button class="btn small mini" id="edOk">Aplicar</button><button class="btn ghost small mini" id="edNo">Cancelar</button></div>
-  </div>`;
+  <div class="rolo-ferr"><button class="btn ghost small" id="roloDel" disabled>Apagar</button><label class="btn ghost small filebtn">Incluir<input type="file" accept="image/*" multiple id="roloAdd" hidden></label><button class="btn ghost small" id="roloReset">Restaurar</button></div>`;
   document.body.appendChild(box);
   $("#roloX").onclick=fecharRolo;
 
@@ -455,9 +464,9 @@ async function abrirRolo(){
   }
 
   const faixa=$("#roloFaixa"), info=$("#roloInfo");
-  let k=0, sel=-1, tocando=false, giros=0;
+  let k=0, sel=-1, tocando=false;
   const pinta=()=>{ faixa.innerHTML=frames.map((f,j)=>`<img src="${f.src}" alt="Quadro ${j+1}" data-k="${j}">`).join(""); };
-  const botoes=()=>{ $("#roloDel").disabled=$("#roloEd").disabled=sel<0; };
+  const botoes=()=>{ $("#roloDel").disabled=sel<0; };
   const ir=n=>{
     if(!frames.length){ info.textContent="Sem quadros. Use Incluir ou Restaurar."; faixa.style.transform="none"; return; }
     k=((n%frames.length)+frames.length)%frames.length;
@@ -470,38 +479,20 @@ async function abrirRolo(){
   };
   const play=()=>{ if(!frames.length) return; clearInterval(roloTimer); roloTimer=setInterval(()=>ir(k+1),260); $("#roloPlay").textContent="Pausar"; tocando=true; };
   const pausa=()=>{ clearInterval(roloTimer); roloTimer=null; $("#roloPlay").textContent="Tocar"; tocando=false; };
-  const fechaEd=()=>{ $("#roloEdit").hidden=true; faixa.querySelectorAll("img").forEach(im=>im.style.filter=""); };
 
   $("#roloPlay").onclick=()=>tocando?pausa():play();
-  faixa.onclick=e=>{ const im=e.target.closest("img"); if(!im) return; pausa(); fechaEd(); sel=+im.dataset.k; botoes(); ir(sel); };
+  faixa.onclick=e=>{ const im=e.target.closest("img"); if(!im) return; pausa(); sel=+im.dataset.k; botoes(); ir(sel); };
 
   $("#roloDel").onclick=()=>{
     if(sel<0) return;
-    frames.splice(sel,1); sel=-1; fechaEd(); pinta(); botoes(); ir(Math.min(k,frames.length-1)); toast("Quadro apagado");
+    frames.splice(sel,1); sel=-1; pinta(); botoes(); ir(Math.min(k,frames.length-1)); toast("Quadro apagado");
   };
   $("#roloAdd").onchange=async e=>{
     const arqs=[...e.target.files]; e.target.value=""; if(!arqs.length) return;
     const pos=sel>=0?sel+1:frames.length; let n=0;
     for(const f of arqs){ try{ frames.splice(pos+n,0,{src:await imagemParaQuadro(f),cena:0}); n++; }catch(err){ toast("Não consegui ler "+err.message); } }
     if(!n) return;
-    pausa(); fechaEd(); sel=-1; pinta(); botoes(); ir(pos); toast(n+(n>1?" quadros incluídos":" quadro incluído"));
-  };
-  $("#roloEd").onclick=()=>{
-    if(sel<0) return;
-    giros=0; const ed=$("#roloEdit"); ed.hidden=false;
-    ed.querySelectorAll("[data-e]").forEach(r=>{ r.value=100; $("output",r.parentElement).textContent="100"; });
-    ir(sel);
-  };
-  const filtro=()=>{ const v=n=>$(`[data-e=${n}]`,box).value; return `brightness(${v("brilho")}%) contrast(${v("contraste")}%) saturate(${v("sat")}%)`; };
-  $("#roloEdit").oninput=e=>{ const r=e.target.closest("[data-e]"); if(!r) return; $("output",r.parentElement).textContent=r.value; const im=faixa.children[sel]; if(im) im.style.filter=filtro(); };
-  $("#edGira").onclick=()=>{ giros=(giros+1)%4; toast("Giro: "+giros*90+"°"); };
-  $("#edNo").onclick=fechaEd;
-  $("#edOk").onclick=async()=>{
-    if(sel<0) return;
-    const v=n=>+$(`[data-e=${n}]`,box).value;
-    try{ frames[sel].src=await editaQuadro(frames[sel].src,{brilho:v("brilho"),contraste:v("contraste"),sat:v("sat"),giros}); }
-    catch(err){ return toast(err.message); }
-    fechaEd(); pinta(); ir(sel); toast("Quadro editado");
+    pausa(); sel=-1; pinta(); botoes(); ir(pos); toast(n+(n>1?" quadros incluídos":" quadro incluído"));
   };
   $("#roloReset").onclick=()=>{ roloQuadros=null; abrirRolo(); };
 
@@ -640,15 +631,15 @@ function abrirAjuda(){
     <dt>Prompt negativo</dt><dd>O que o gerador deve evitar.</dd>
     <dt>+ Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
-    <dt>Restaurar exemplo</dt><dd>Volta o projeto aberto ao exemplo inicial (apaga o que você escreveu nele).</dd>
     <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>
   <dl>
     <dt>Tocar sequência</dt><dd>Reproduz os clipes anexados, na ordem das cenas.</dd>
-    <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b>, <b>Editar</b> (brilho, contraste, saturação, girar 90°) ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
+    <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b> ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
     <dt>Montar vídeo final</dt><dd>Só na versão com servidor Go. Iguala o formato (1080×1920, 24 fps), corta cada clipe em 4 s, junta tudo, mistura as músicas e gera o <code>curta.mp4</code>.</dd>
     <dt>Copiar script do FFmpeg</dt><dd>Para quem usa só o navegador: copia os comandos que fazem essa montagem no seu computador.</dd>
+    <dt>Ouvir prévia com música</dt><dd>Toca os clipes em sequência (4 s cada) com as músicas entrando nos segundos definidos e o volume do áudio original. Serve para conferir antes de montar; o resultado final pode diferir um pouco (fade e limitador).</dd>
     <dt>Música de fundo</dt><dd><b>Adicionar música</b> aceita vários arquivos (até 10). Em cada faixa: <b>Início</b> (segundo em que começa), <b>Volume</b>, <b>Repetir</b> (toca em loop até o fim), <b>Trocar</b> (outro arquivo no lugar) e <b>Remover</b>. O volume do áudio original dos clipes tem controle próprio.</dd>
   </dl>
   <h3>3 · Publicar</h3>
