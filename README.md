@@ -1,0 +1,64 @@
+# shorts-studioGo
+
+Estúdio local para planejar, montar e postar vídeos curtos (Shorts, Reels, TikTok) feitos com IA.
+
+Você escreve o roteiro em cenas, copia o prompt de cada cena para o gerador de vídeo que preferir, anexa os clipes, monta o vídeo final e envia ao YouTube. O estúdio **não gera vídeo**: a geração continua no Gemini/Veo, Kling, Runway etc.
+
+![Publicar](docs/publicar.jpg)
+
+## Duas versões, a mesma interface
+
+| | Versão HTML | Versão Go |
+|---|---|---|
+| Como usar | Abra `web/index.html` no navegador | `go run .` ou `shorts-studio.exe` |
+| Roteiro, prompts, checklist | Sim (salvo no navegador) | Sim (salvo em `data/projeto.json`) |
+| Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/clipes/` |
+| Montar `curta.mp4` | Só copia o script do FFmpeg | Monta sozinho (precisa de FFmpeg) |
+| Postar no YouTube | Não | Sim, com agendamento |
+
+A página detecta sozinha se há o servidor Go por trás e liga os recursos extras.
+
+## Versão Go
+
+Requisitos: Go 1.22+, FFmpeg e ffprobe no PATH. Só usa a biblioteca padrão.
+
+```powershell
+go run .
+```
+
+Abre em `http://127.0.0.1:8080`. Opções: `-addr`, `-data` (pasta de dados) e `-abrir=false`.
+
+O servidor escuta só em `127.0.0.1` e recusa pedidos de outros sites (verifica Host e Origin).
+
+### Montar o vídeo
+
+Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, corta em 4 s, coloca áudio silencioso nos clipes sem som e junta tudo em `data/curta.mp4`.
+
+### Postar no YouTube
+
+1. No Google Cloud, crie um projeto e ative a **YouTube Data API v3**.
+2. Configure a tela de consentimento OAuth como **Externo** e adicione o seu e-mail como usuário de teste.
+3. Crie um **ID do cliente OAuth** do tipo **App para computador** e salve o JSON como `data/client_secret.json`.
+4. Na etapa 3, clique em **Conectar conta do Google**, depois em **Simular envio** para conferir o pedido, e em **Enviar ao YouTube** (pede uma segunda confirmação).
+
+`client_secret.json` e `token.json` ficam em `data/`, que o Git ignora. Não os compartilhe.
+
+Regras que o envio segue:
+- O vídeo sempre sobe **privado**. Com data de agendamento, a API o publica na hora marcada.
+- Declara conteúdo gerado por IA (`containsSyntheticMedia`). Sem a caixa marcada, o envio é recusado.
+- Acrescenta `#shorts` à descrição se faltar.
+
+Limites do YouTube a confirmar na documentação atual: projetos novos da API costumam ficar travados em privado até uma auditoria, e a cota gratuita comporta poucos envios por dia.
+
+### TikTok e Instagram
+
+Não implementados. Os dois exigem aprovação do app pelas plataformas. Por enquanto a página só prepara título, legenda e checklist.
+
+## Testes
+
+```powershell
+go vet ./...
+go test ./...
+```
+
+Cobrem o projeto, a proteção contra outros sites, o envio de clipes, o corpo do pedido ao YouTube, o upload contra um servidor falso e uma montagem real com FFmpeg (pulada se o FFmpeg não estiver instalado). O envio real ao YouTube e o login com o Google **não** têm teste automático.

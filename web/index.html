@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estúdio de curtas</title>
+<meta name="claude:search" content="Estúdio para planejar e publicar vídeos curtos feitos com IA. Você escreve o roteiro em cenas, copia o prompt de cada cena para um gerador de vídeo, anexa os clipes, vê a sequência e agenda a postagem no YouTube Shorts, TikTok e Instagram Reels. Visual escuro de ilha de edição, com exemplo pronto do profeta Elias.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: barra superior + abas; cenas em grade de cartões de proporção 9:16 */
+  --bg:#121110; --panel:#1b1917; --line:#2f2b27; --ink:#efe8dc; --mute:#a0978b; --amber:#e8a23a; --ok:#6fbf8a; --warn:#e0735a;
+  --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'IBM Plex Sans',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding:24px 20px 0;max-width:1180px;margin:0 auto}
+h1{font-family:var(--display);font-weight:700;font-size:28px;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--mute);margin:2px 0 0}
+nav{display:flex;gap:4px;max-width:1180px;margin:16px auto 0;padding:0 20px;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;color:var(--mute);cursor:pointer;font-weight:500}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--amber)}
+main{max-width:1180px;margin:0 auto;padding:20px}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.pill{font-family:var(--mono);font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--mute)}
+.pill b{color:var(--ink);font-weight:500}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+label{display:block;font-size:12px;color:var(--mute);margin:0 0 4px;text-transform:uppercase;letter-spacing:.06em}
+textarea,input[type=text],input[type=datetime-local],select{width:100%;background:#151311;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{resize:vertical;min-height:84px}
+.btn{background:var(--amber);color:#1a1205;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn.small{padding:5px 10px;font-size:13px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;margin-top:16px}
+.scene{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px;padding:12px}
+.thumb{aspect-ratio:9/16;border-radius:6px;background:#0c0b0a;border:1px dashed var(--line);overflow:hidden;position:relative;display:grid;place-items:center;color:var(--mute);font-size:12px;text-align:center}
+.thumb img,.thumb video{width:100%;height:100%;object-fit:cover;display:block}
+.thumb .tag{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.7);font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:3px}
+.scene h3{font-family:var(--display);font-size:17px;margin:0}
+.scene .meta{color:var(--mute);font-size:13px;margin:2px 0 8px}
+.scene textarea{min-height:92px;font-size:13px}
+.status{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-family:var(--mono)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.s-gerado .dot{background:var(--amber)} .s-aprovado .dot{background:var(--ok)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media (max-width:760px){.two{grid-template-columns:1fr}.scene{grid-template-columns:84px minmax(0,1fr)}}
+.player{aspect-ratio:9/16;max-height:560px;margin:0 auto;background:#000;border-radius:8px;overflow:hidden;display:grid;place-items:center;color:var(--mute)}
+.player video{width:100%;height:100%;object-fit:contain}
+.seq{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap}
+.seq span{font-family:var(--mono);font-size:12px;padding:3px 8px;border-radius:4px;border:1px solid var(--line);color:var(--mute)}
+.seq span.on{border-color:var(--amber);color:var(--amber)}
+.seq span.has{color:var(--ink)}
+pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;font-family:var(--mono);font-size:12px;margin:8px 0 0;white-space:pre-wrap}
+.lib{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}
+.lib figure{margin:0;flex:0 0 auto;width:130px}
+.lib img{width:130px;border-radius:6px;display:block;border:1px solid var(--line)}
+.lib figcaption{font-size:12px;color:var(--mute);margin-top:4px}
+.plat{display:grid;gap:10px}
+.plat h3{font-family:var(--display);margin:0;font-size:18px}
+.check{text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);margin:0;display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.check input{margin-top:4px;accent-color:var(--amber)}
+.ready{color:var(--ok);font-family:var(--mono);font-size:12px}
+.notready{color:var(--warn);font-family:var(--mono);font-size:12px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#111;padding:8px 14px;border-radius:6px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Estúdio de curtas</h1>
+    <p class="sub" id="projSub"></p>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<nav role="tablist" aria-label="Etapas">
+  <button role="tab" id="t-roteiro" aria-selected="true" data-tab="roteiro">1 · Roteiro e cenas</button>
+  <button role="tab" id="t-montagem" aria-selected="false" data-tab="montagem">2 · Clipes e montagem</button>
+  <button role="tab" id="t-publicar" aria-selected="false" data-tab="publicar">3 · Publicar</button>
+</nav>
+<main>
+  <section id="roteiro"></section>
+  <section id="montagem" hidden></section>
+  <section id="publicar" hidden></section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const COVERS = { e5:"capas/e5.jpg", e6:"capas/e6.jpg" };
+
+const DEFAULT = {
+  nome: "Elias e o anjo",
+  sub: "1 Reis 19:5–8 · 6 cenas de 4 s · formato 9:16",
+  estilo: "Cinematic, photorealistic 4K biblical film scene, anamorphic lens, shallow depth of field, light film grain, natural lighting, 24 fps, warm earthy tones. Character: ELIJAH, ancient Israelite prophet, 50 years old, weathered face, long gray beard, camel-hair cloak. Character: the ANGEL, tall, luminous white robe, no exaggerated wings, calm presence. Setting: a lone juniper tree in the Negev desert at dusk.",
+  negativo: "text, subtitles, watermark, cartoon, large feathered wings, halo, modern objects, deformed hands, low quality",
+  cenas: [
+    {plano:"Geral, câmera lenta", acao:"Deserto do Negev ao entardecer, uma única árvore ao longe", prompt:"Wide establishing shot of the vast Negev desert at dusk, a single lone juniper tree on a ridge, wind lifting fine sand, long shadows, slow forward drift.", status:"pendente", capa:null},
+    {plano:"Close", acao:"Elias dorme, a barba se move com o vento", prompt:"Close-up of ELIJAH asleep under the juniper tree, weathered face, exhaustion and sorrow, gray beard stirred by the wind, soft dusk light, almost no camera movement.", status:"pendente", capa:null},
+    {plano:"Plano médio", acao:"Luz dourada começa a surgir atrás da árvore", prompt:"Medium shot, warm golden light slowly grows behind the juniper tree, dust particles glowing in the air, ELIJAH still sleeping in the foreground.", status:"pendente", capa:null},
+    {plano:"Contra-luz", acao:"O anjo toca o ombro de Elias", prompt:"Medium shot, the tall ANGEL in a luminous white robe, golden backlight, gently touches the shoulder of sleeping ELIJAH, soft rim light, reverent atmosphere.", status:"pendente", capa:null},
+    {plano:"Detalhe", acao:"Pão assado em brasas e jarro de barro", prompt:"Close-up detail, a loaf of bread baked on hot glowing coals and a clay water jar beside ELIJAH's head, a thin wisp of steam, golden light, shallow focus.", status:"gerado", capa:"e6"},
+    {plano:"Geral (cena-mestra)", acao:"Elias dormindo, anjo toca o ombro, pão e jarro ao lado", prompt:"Ancient Israelite prophet Elijah, 50 years old, weathered face, long gray beard, camel-hair cloak, sleeping under a lone juniper tree in the Negev desert at dusk. A tall angel in a luminous white robe, no exaggerated wings, softly touches his shoulder with golden backlight. Beside his head: a loaf of bread baked on hot coals and a clay water jar.", status:"aprovado", capa:"e5"}
+  ],
+  posts: {
+    yt:{titulo:"O anjo que alimentou Elias | 1 Reis 19", texto:"Exausto e desanimado, o profeta Elias dorme sob um zimbro no deserto. Um anjo o toca e lhe oferece pão e água. #shorts #bíblia #elias", quando:"", ia:false, dir:false, leg:false},
+    tt:{titulo:"Elias no deserto", texto:"Quando você está sem forças, Deus provê. 1 Reis 19:5-8 #fé #bíblia #elias", quando:"", ia:false, dir:false, leg:false},
+    ig:{titulo:"Elias e o anjo", texto:"“Levanta-te e come, porque o caminho é longo demais para ti.” 1 Reis 19:7 #reels #fé #bíblia", quando:"", ia:false, dir:false, leg:false}
+  }
+};
+
+let S;
+try { S = JSON.parse(localStorage.getItem("estudio-v1")) || null; } catch(e){ S = null; }
+if(!S) S = JSON.parse(JSON.stringify(DEFAULT));
+const clips = {};           // índice da cena -> URL blob (não persiste)
+const $ = (s,r=document)=>r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let API = false, saveT;   // API = true quando o servidor Go está por trás da página
+function save(){
+  try{ localStorage.setItem("estudio-v1",JSON.stringify(S)); }catch(e){}
+  if(API){ clearTimeout(saveT); saveT=setTimeout(()=>fetch("api/projeto",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).catch(()=>toast("Não consegui salvar no servidor")),400); }
+  window.claude?.hot?.snapshot?.(()=>({tab:cur}));
+}
+async function api(path,opts){ const r=await fetch(path,opts); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.erro||("erro "+r.status)); return j; }
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("on"),1800); }
+async function copy(txt){ try{ await navigator.clipboard.writeText(txt); toast("Copiado"); }catch(e){ toast("Seu navegador bloqueou a cópia. Selecione o texto e copie."); } }
+const fullPrompt = i => S.estilo + " " + S.cenas[i].prompt;
+
+let cur = "roteiro";
+function tab(n){
+  cur = n;
+  for(const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", b.dataset.tab===n);
+  for(const s of ["roteiro","montagem","publicar"]) $("#"+s).hidden = s!==n;
+  if(n==="montagem") renderMontagem();
+  if(n==="publicar") renderPublicar();
+  if(location.hash.slice(1)!==n) history.replaceState(null,"","#"+n);
+}
+document.querySelector("nav").addEventListener("click",e=>{ const b=e.target.closest("button"); if(b) tab(b.dataset.tab); });
+
+function stats(){
+  const n=S.cenas.length, g=S.cenas.filter(c=>c.status!=="pendente").length, a=S.cenas.filter(c=>c.status==="aprovado").length;
+  $("#projSub").textContent = S.nome + " · " + S.sub;
+  $("#stats").innerHTML = `<span class="pill">cenas <b>${n}</b></span><span class="pill">geradas <b>${g}/${n}</b></span><span class="pill">aprovadas <b>${a}/${n}</b></span><span class="pill">duração <b>~${n*4} s</b></span>`;
+}
+
+function renderRoteiro(){
+  const el = $("#roteiro");
+  el.innerHTML = `
+  <div class="panel two">
+    <div><label for="estilo">Bloco de estilo (vai no início de todo prompt)</label><textarea id="estilo">${esc(S.estilo)}</textarea></div>
+    <div><label for="neg">Prompt negativo</label><textarea id="neg">${esc(S.negativo)}</textarea>
+      <div class="actions"><button class="btn ghost small" id="addScene">+ Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button><button class="btn ghost small" id="reset">Restaurar exemplo</button></div></div>
+  </div>
+  <div class="grid" id="cenas"></div>`;
+  $("#estilo").oninput = e=>{ S.estilo=e.target.value; save(); };
+  $("#neg").oninput = e=>{ S.negativo=e.target.value; save(); };
+  $("#addScene").onclick = ()=>{ S.cenas.push({plano:"Novo plano",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}); save(); renderRoteiro(); stats(); };
+  $("#copyAll").onclick = ()=> copy(S.cenas.map((c,i)=>`CENA ${i+1} — ${c.plano}\n${fullPrompt(i)}\nNEGATIVO: ${S.negativo}`).join("\n\n"));
+  $("#reset").onclick = ()=>{ S=JSON.parse(JSON.stringify(DEFAULT)); save(); renderRoteiro(); stats(); toast("Exemplo restaurado"); };
+  const g = $("#cenas");
+  S.cenas.forEach((c,i)=>{
+    const d = document.createElement("article"); d.className="panel scene";
+    const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
+    d.innerHTML = `<div class="thumb">${media}</div>
+    <div>
+      <h3>Cena ${i+1} · ${esc(c.plano)}</h3>
+      <p class="meta">${esc(c.acao)}</p>
+      <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <span class="status s-${c.status}"><i class="dot"></i>${c.status}</span>
+        <select data-st="${i}" aria-label="Status da cena ${i+1}" style="width:auto"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select>
+      </div>
+      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button><label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label></div>
+    </div>`;
+    g.appendChild(d);
+  });
+  g.oninput = e=>{ const i=e.target.dataset.i; if(i!=null){ S.cenas[i].prompt=e.target.value; save(); } };
+  g.onchange = e=>{
+    if(e.target.dataset.st!=null){ S.cenas[e.target.dataset.st].status=e.target.value; save(); renderRoteiro(); stats(); }
+    if(e.target.dataset.f!=null && e.target.files[0]){
+      const i=+e.target.dataset.f, f=e.target.files[0];
+      const feito=()=>{ if(S.cenas[i].status==="pendente") S.cenas[i].status="gerado"; save(); renderRoteiro(); stats(); toast("Clipe anexado à cena "+(i+1)); };
+      if(API){
+        const fd=new FormData(); fd.append("clipe",f); toast("Enviando clipe…");
+        api("api/clipes/"+(i+1),{method:"POST",body:fd}).then(()=>{ clips[i]="clipes/tomada"+(i+1)+".mp4?"+Date.now(); feito(); }).catch(err=>toast("Falha ao enviar: "+err.message));
+      } else { clips[i]=URL.createObjectURL(f); feito(); }
+    }
+  };
+  g.onclick = e=>{ const b=e.target.closest("[data-cp]"); if(b) copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo); };
+}
+
+let seqI = 0, final = 0;   // final = carimbo do último curta.mp4 montado pelo servidor
+function renderMontagem(){
+  const el = $("#montagem");
+  const ids = S.cenas.map((c,i)=>i).filter(i=>clips[i]);
+  const ps = ["# Junta tomada1.mp4 ... tomada"+S.cenas.length+".mp4 em curta.mp4 (1080x1920, 24 fps)","$l=@()","1.."+S.cenas.length+" | % { ffmpeg -y -i \"tomada$_.mp4\" -t 4 -vf \"scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p\" -c:v libx264 -crf 18 -c:a aac \"n$_.mp4\"; $l += \"file 'n$_.mp4'\" }","$l | Set-Content -Encoding ascii lista.txt","ffmpeg -y -f concat -safe 0 -i lista.txt -c copy curta.mp4"].join("\n");
+  el.innerHTML = `
+  <div class="two">
+    <div class="panel">
+      <label>Prévia da sequência</label>
+      <div class="player" id="pl">${ids.length? "" : "Anexe clipes na etapa 1 para ver a sequência"}</div>
+      <div class="seq" id="seq">${S.cenas.map((c,i)=>`<span class="${clips[i]?'has':''}" data-n="${i}">${i+1}</span>`).join("")}</div>
+      <div class="row"><button class="btn small" id="play">Tocar sequência</button><span class="pill">com clipe <b>${ids.length}/${S.cenas.length}</b></span></div>
+    </div>
+    <div class="panel">
+      <label>Biblioteca (vídeos já gerados)</label>
+      <div class="lib">
+        <figure><img src="${COVERS.e5}" alt="Elias dormindo"><figcaption>Elias · 10 s · 9:16</figcaption></figure>
+        <figure><img src="${COVERS.e6}" alt="Elias desperto"><figcaption>Elias 2 · 10 s · 9:16</figcaption></figure>
+      </div>
+      <p class="sub" style="margin-top:14px">Quando todos os clipes estiverem prontos, salve-os como <code>tomada1.mp4</code>, <code>tomada2.mp4</code> e assim por diante, e rode o script abaixo na mesma pasta. Ele iguala o formato, corta cada clipe em 4 s e junta tudo.</p>
+      ${API ? `<div class="actions"><button class="btn small" id="montar">Montar vídeo final (curta.mp4)</button><span class="pill" id="montarSt">${final?'pronto':'ainda não montado'}</span></div>
+      <div id="finalBox">${final?`<video src="curta.mp4?${final}" controls playsinline style="width:100%;max-height:360px;margin-top:10px;background:#000"></video>`:''}</div>` : ""}
+      <div class="actions"><button class="btn ${API?'ghost ':''}small" id="cpps">Copiar script do FFmpeg</button></div>
+      <pre>${esc(ps)}</pre>
+    </div>
+  </div>`;
+  $("#cpps").onclick = ()=>copy(ps);
+  if(API) $("#montar").onclick = async ()=>{
+    const b=$("#montar"); b.disabled=true; $("#montarSt").textContent="montando…";
+    try{ await api("api/montar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cenas:S.cenas.map((c,i)=>i+1).filter(n=>clips[n-1]),segundos:4})});
+      final=Date.now(); renderMontagem(); toast("Vídeo final montado"); }
+    catch(err){ $("#montarSt").textContent="falhou"; toast(err.message); b.disabled=false; }
+  };
+  $("#play").onclick = ()=>{ if(!ids.length) return toast("Nenhum clipe anexado ainda"); seqI=0; tocar(ids); };
+  if(ids.length) tocar(ids,true);
+}
+function tocar(ids,pause){
+  const pl=$("#pl"); const i=ids[seqI]; if(i==null) return;
+  pl.innerHTML=`<video src="${clips[i]}#t=0.1" playsinline ${pause?'':'autoplay'} controls></video>`;
+  const v=$("video",pl); v.onended=()=>{ seqI++; if(seqI<ids.length) tocar(ids); };
+  for(const s of document.querySelectorAll("#seq span")) s.classList.toggle("on", +s.dataset.n===i);
+}
+
+const PLAT = {yt:"YouTube Shorts", tt:"TikTok", ig:"Instagram Reels"};
+function renderPublicar(){
+  const el=$("#publicar");
+  el.innerHTML = `<div class="grid" style="margin-top:0">` + Object.keys(PLAT).map(k=>{
+    const p=S.posts[k]; const ok=p.ia&&p.dir&&p.leg&&p.quando;
+    return `<article class="panel plat" data-k="${k}">
+      <div class="row" style="justify-content:space-between"><h3>${PLAT[k]}</h3><span class="${ok?'ready':'notready'}">${ok?'pronto para agendar':'faltam itens'}</span></div>
+      <div><label for="ti-${k}">Título</label><input type="text" id="ti-${k}" data-f="titulo" value="${esc(p.titulo)}"></div>
+      <div><label for="tx-${k}">Legenda</label><textarea id="tx-${k}" data-f="texto">${esc(p.texto)}</textarea></div>
+      <div><label for="qd-${k}">Agendar para</label><input type="datetime-local" id="qd-${k}" data-f="quando" value="${esc(p.quando)}"></div>
+      <label class="check"><input type="checkbox" data-f="ia" ${p.ia?'checked':''}> Marquei o vídeo como conteúdo gerado por IA</label>
+      <label class="check"><input type="checkbox" data-f="dir" ${p.dir?'checked':''}> Tenho direitos sobre imagem, texto e música</label>
+      <label class="check"><input type="checkbox" data-f="leg" ${p.leg?'checked':''}> Revisei legenda e hashtags</label>
+      <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${k==='yt'?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
+    </article>`;
+  }).join("") + `</div>
+  ` + (API
+    ? `<div class="panel" id="ytbox" style="margin-top:14px"><h3 style="font-family:var(--display);margin:0 0 6px">Enviar ao YouTube</h3><p class="sub" id="ytst" style="margin:0 0 10px">Verificando…</p><div class="actions" id="ytact"></div><pre id="ytout" hidden></pre></div>`
+    : `<p class="sub" style="margin-top:14px">Esta é a versão só de navegador: ela prepara o conteúdo e o checklist. Para montar o vídeo e postar no YouTube, rode a versão em Go (veja o README).</p>`);
+  if(API) ytInit();
+  el.oninput = el.onchange = e=>{
+    const a=e.target.closest("[data-k]"); if(!a||!e.target.dataset.f) return;
+    const p=S.posts[a.dataset.k]; const f=e.target.dataset.f; p[f]= e.target.type==="checkbox"? e.target.checked : e.target.value; save();
+    if(e.type==="change"){ const ok=p.ia&&p.dir&&p.leg&&p.quando; const s=$(".ready,.notready",a); s.className=ok?"ready":"notready"; s.textContent=ok?"pronto para agendar":"faltam itens"; }
+  };
+  el.onclick = e=>{ const x=e.target.closest("[data-ex]"); if(x){ const p=S.posts.yt; if(!p.ia) return toast("Marque a declaração de conteúdo de IA antes de exportar"); copy(JSON.stringify({video:"curta.mp4",titulo:p.titulo,texto:p.texto,quando:p.quando,conteudo_ia:p.ia},null,2)); return; } const b=e.target.closest("[data-cp]"); if(b){ const p=S.posts[b.dataset.cp]; copy(p.titulo+"\n\n"+p.texto); } };
+}
+
+async function ytInit(){
+  const st=$("#ytst"), act=$("#ytact"), out=$("#ytout"), JSONH={"Content-Type":"application/json"};
+  let s; try{ s=await api("api/youtube/status"); }catch(e){ st.textContent=e.message; return; }
+  const corpo=dry=>{ const p=S.posts.yt; return JSON.stringify({titulo:p.titulo,texto:p.texto,quando:p.quando,conteudo_ia:p.ia,dry_run:dry}); };
+  st.textContent = !s.configurado ? "Falta o arquivo data/client_secret.json (veja o README)."
+    : !s.autenticado ? "Conta do Google ainda não conectada."
+    : "Conta conectada. O envio usa o curta.mp4 montado na etapa 2.";
+  act.innerHTML = (s.configurado && !s.autenticado ? `<a class="btn small" href="api/youtube/auth" style="text-decoration:none">Conectar conta do Google</a>` : "")
+    + (s.configurado ? `<button class="btn ghost small" id="ytdry">Simular envio</button>` : "")
+    + (s.autenticado ? `<button class="btn small" id="ytgo">Enviar ao YouTube</button>` : "");
+  const mostra=t=>{ out.hidden=false; out.textContent=t; };
+  $("#ytdry")?.addEventListener("click",async()=>{ try{ mostra(JSON.stringify(await api("api/youtube/enviar",{method:"POST",headers:JSONH,body:corpo(true)}),null,2)); }catch(e){ toast(e.message); } });
+  const go=$("#ytgo");
+  if(go){ let armado=false;
+    go.onclick=async()=>{
+      const p=S.posts.yt; if(!(p.ia&&p.dir&&p.leg)) return toast("Marque os três itens do checklist do YouTube");
+      if(!armado){ armado=true; go.textContent="Confirmar envio agora"; setTimeout(()=>{ armado=false; go.textContent="Enviar ao YouTube"; },6000); return; }
+      go.disabled=true; go.textContent="Enviando…";
+      try{ const r=await api("api/youtube/enviar",{method:"POST",headers:JSONH,body:corpo(false)}); mostra("Enviado: "+r.url+"\nO vídeo fica privado até a data agendada (ou até você publicar no YouTube Studio)."); go.textContent="Enviado"; }
+      catch(e){ toast(e.message); go.disabled=false; go.textContent="Enviar ao YouTube"; armado=false; }
+    };
+  }
+}
+
+async function init(){
+  try{
+    const r=await fetch("api/projeto",{cache:"no-store"});
+    if(r.ok && (r.headers.get("content-type")||"").includes("json")){
+      API=true; const d=await r.json(); if(d && d.cenas) S=d;
+      const l=await api("api/clipes"); (l.clipes||[]).forEach(n=>{ clips[n-1]="clipes/tomada"+n+".mp4"; });
+      final = l.final ? Date.now() : 0;
+    }
+  }catch(e){ API=false; }
+  renderRoteiro(); stats();
+  const start=(location.hash.slice(1)||"roteiro"); tab(["roteiro","montagem","publicar"].includes(start)?start:"roteiro");
+}
+init();
+addEventListener("hashchange",()=>{ const h=location.hash.slice(1); if(["roteiro","montagem","publicar"].includes(h)&&h!==cur) tab(h); });
+</script>
+</body>
+</html>

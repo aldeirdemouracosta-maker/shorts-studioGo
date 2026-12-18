@@ -1,0 +1,268 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+const (
+	maxProjeto = 2 << 20   // 2 MiB
+	maxClipe   = 300 << 20 // 300 MiB
+)
+
+var reNomeClipe = regexp.MustCompile(`^tomada([1-9][0-9]?)\.mp4$`)
+
+// Server guarda o estado local do estúdio.
+type Server struct {
+	dataDir string
+	host    string // host:porta em que o servidor escuta
+	web     fs.FS
+
+	mu        sync.Mutex // protege projeto.json e token.json
+	montando  sync.Mutex // uma montagem por vez
+	oauthLock sync.Mutex
+	oauthWant string // "state" esperado no retorno do Google
+}
+
+func newServer(dataDir, host string, web fs.FS) (*Server, error) {
+	if err := os.MkdirAll(filepath.Join(dataDir, "clipes"), 0o755); err != nil {
+		return nil, err
+	}
+	return &Server{dataDir: dataDir, host: host, web: web}, nil
+}
+
+func (s *Server) routes() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /api/projeto", s.getProjeto)
+	m.HandleFunc("PUT /api/projeto", s.putProjeto)
+	m.HandleFunc("GET /api/clipes", s.listaClipes)
+	m.HandleFunc("POST /api/clipes/{n}", s.enviaClipe)
+	m.HandleFunc("GET /clipes/{nome}", s.servirClipe)
+	m.HandleFunc("POST /api/montar", s.montar)
+	m.HandleFunc("GET /curta.mp4", s.servirFinal)
+	m.HandleFunc("GET /api/youtube/status", s.ytStatus)
+	m.HandleFunc("GET /api/youtube/auth", s.ytAuth)
+	m.HandleFunc("GET /oauth/callback", s.ytCallback)
+	m.HandleFunc("POST /api/youtube/enviar", s.ytEnviar)
+	m.Handle("GET /", http.FileServerFS(s.web))
+	return s.guard(m)
+}
+
+// guard protege a API local contra páginas de outros sites (CSRF e DNS rebinding):
+// o Host precisa ser o nosso e, em pedidos que alteram algo, a origem também.
+func (s *Server) guard(next http.Handler) http.Handler {
+	_, port, _ := net.SplitHostPort(s.host)
+	ok := map[string]bool{s.host: true, "localhost:" + port: true, "127.0.0.1:" + port: true}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !ok[r.Host] {
+			erroJSON(w, http.StatusForbidden, "host não permitido")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
+				erroJSON(w, http.StatusForbidden, "origem não permitida")
+				return
+			}
+			if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" && sf != "same-origin" && sf != "none" {
+				erroJSON(w, http.StatusForbidden, "origem não permitida")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func escreveJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func erroJSON(w http.ResponseWriter, status int, msg string) {
+	escreveJSON(w, status, map[string]string{"erro": msg})
+}
+
+// ---- projeto ----
+
+func (s *Server) projetoPath() string { return filepath.Join(s.dataDir, "projeto.json") }
+
+func (s *Server) getProjeto(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	b, err := os.ReadFile(s.projetoPath())
+	s.mu.Unlock()
+	if os.IsNotExist(err) {
+		b = []byte("{}")
+	} else if err != nil {
+		erroJSON(w, http.StatusInternalServerError, "não consegui ler o projeto")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b)
+}
+
+func (s *Server) putProjeto(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProjeto))
+	if err != nil {
+		erroJSON(w, http.StatusRequestEntityTooLarge, "projeto grande demais")
+		return
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(b, &obj) != nil {
+		erroJSON(w, http.StatusBadRequest, "o projeto precisa ser um objeto JSON")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := escreveAtomico(s.projetoPath(), b, 0o644); err != nil {
+		erroJSON(w, http.StatusInternalServerError, "não consegui salvar o projeto")
+		return
+	}
+	escreveJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func escreveAtomico(path string, b []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, perm); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ---- clipes ----
+
+func (s *Server) clipePath(n int) string {
+	return filepath.Join(s.dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))
+}
+
+func (s *Server) finalPath() string { return filepath.Join(s.dataDir, "curta.mp4") }
+
+func (s *Server) listaClipes(w http.ResponseWriter, r *http.Request) {
+	ns := []int{}
+	ents, _ := os.ReadDir(filepath.Join(s.dataDir, "clipes"))
+	for _, e := range ents {
+		if m := reNomeClipe.FindStringSubmatch(e.Name()); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			ns = append(ns, n)
+		}
+	}
+	sort.Ints(ns)
+	_, err := os.Stat(s.finalPath())
+	escreveJSON(w, http.StatusOK, map[string]any{"clipes": ns, "final": err == nil})
+}
+
+// pareceVideo confere o cabeçalho: MP4/MOV ("ftyp") ou WebM/Matroska (EBML).
+func pareceVideo(h []byte) bool {
+	if len(h) >= 12 && string(h[4:8]) == "ftyp" {
+		return true
+	}
+	return len(h) >= 4 && h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3
+}
+
+func (s *Server) enviaClipe(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 || n > 99 {
+		erroJSON(w, http.StatusBadRequest, "número de cena inválido (1 a 99)")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxClipe)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		erroJSON(w, http.StatusBadRequest, "envio inválido ou maior que 300 MB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	f, _, err := r.FormFile("clipe")
+	if err != nil {
+		erroJSON(w, http.StatusBadRequest, "faltou o campo 'clipe'")
+		return
+	}
+	defer f.Close()
+
+	head := make([]byte, 12)
+	k, _ := io.ReadFull(f, head)
+	if !pareceVideo(head[:k]) {
+		erroJSON(w, http.StatusBadRequest, "o arquivo não parece um vídeo (use MP4, MOV ou WebM)")
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		erroJSON(w, http.StatusInternalServerError, "falha ao ler o arquivo")
+		return
+	}
+	dst := s.clipePath(n)
+	tmp := dst + ".tmp"
+	out, err := os.Create(tmp)
+	if err != nil {
+		erroJSON(w, http.StatusInternalServerError, "falha ao salvar o clipe")
+		return
+	}
+	if _, err := io.Copy(out, f); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		erroJSON(w, http.StatusInternalServerError, "falha ao salvar o clipe")
+		return
+	}
+	out.Close()
+	if err := os.Rename(tmp, dst); err != nil {
+		erroJSON(w, http.StatusInternalServerError, "falha ao salvar o clipe")
+		return
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"ok": true, "cena": n})
+}
+
+func (s *Server) servirClipe(w http.ResponseWriter, r *http.Request) {
+	m := reNomeClipe.FindStringSubmatch(r.PathValue("nome"))
+	if m == nil {
+		http.NotFound(w, r)
+		return
+	}
+	n, _ := strconv.Atoi(m[1])
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, s.clipePath(n))
+}
+
+func (s *Server) servirFinal(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, s.finalPath())
+}
+
+// ---- montagem ----
+
+type montarReq struct {
+	Cenas    []int `json:"cenas"`
+	Segundos int   `json:"segundos"`
+}
+
+func (s *Server) montar(w http.ResponseWriter, r *http.Request) {
+	var req montarReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		erroJSON(w, http.StatusBadRequest, "pedido inválido")
+		return
+	}
+	if req.Segundos == 0 {
+		req.Segundos = 4
+	}
+	if !s.montando.TryLock() {
+		erroJSON(w, http.StatusConflict, "já existe uma montagem em andamento")
+		return
+	}
+	defer s.montando.Unlock()
+	if err := Montar(r.Context(), s.dataDir, req.Cenas, req.Segundos, 1080, 1920); err != nil {
+		erroJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"ok": true, "arquivo": "curta.mp4"})
+}
+
+func limpa(s string) string { return strings.TrimSpace(s) }

@@ -1,0 +1,5 @@
+data/
+shorts-studio.exe
+*.exe
+client_secret.json
+token.json
