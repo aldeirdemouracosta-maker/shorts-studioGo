@@ -32,23 +32,37 @@ type Server struct {
 	mu        sync.Mutex // protege projeto.json e token.json
 	montando  sync.Mutex // uma montagem por vez
 	oauthLock sync.Mutex
+	projMu    sync.RWMutex
+	atual     string // id do projeto aberto
 	oauthWant string // "state" esperado no retorno do Google
 }
 
 func newServer(dataDir, host string, web fs.FS) (*Server, error) {
-	if err := os.MkdirAll(filepath.Join(dataDir, "clipes"), 0o755); err != nil {
+	s := &Server{dataDir: dataDir, host: host, web: web}
+	if err := s.iniciaProjetos(); err != nil {
 		return nil, err
 	}
-	return &Server{dataDir: dataDir, host: host, web: web}, nil
+	return s, nil
 }
 
 func (s *Server) routes() http.Handler {
 	m := http.NewServeMux()
+	m.HandleFunc("GET /api/projetos", s.listaProjetos)
+	m.HandleFunc("POST /api/projetos", s.criaProjeto)
+	m.HandleFunc("POST /api/projetos/mesclar", s.mesclaProjetos)
+	m.HandleFunc("POST /api/projetos/{id}/abrir", s.abreProjeto)
+	m.HandleFunc("PUT /api/projetos/{id}/nome", s.renomeiaProjeto)
+	m.HandleFunc("POST /api/projetos/{id}/duplicar", s.duplicaProjeto)
+	m.HandleFunc("DELETE /api/projetos/{id}", s.apagaProjeto)
 	m.HandleFunc("GET /api/projeto", s.getProjeto)
 	m.HandleFunc("PUT /api/projeto", s.putProjeto)
 	m.HandleFunc("GET /api/clipes", s.listaClipes)
 	m.HandleFunc("POST /api/clipes/{n}", s.enviaClipe)
 	m.HandleFunc("GET /clipes/{nome}", s.servirClipe)
+	m.HandleFunc("GET /api/musicas", s.listaMusicas)
+	m.HandleFunc("POST /api/musicas/{n}", s.enviaMusica)
+	m.HandleFunc("DELETE /api/musicas/{n}", s.apagaMusica)
+	m.HandleFunc("GET /musicas/{n}", s.servirMusica)
 	m.HandleFunc("POST /api/montar", s.montar)
 	m.HandleFunc("GET /curta.mp4", s.servirFinal)
 	m.HandleFunc("GET /api/youtube/status", s.ytStatus)
@@ -96,7 +110,7 @@ func erroJSON(w http.ResponseWriter, status int, msg string) {
 
 // ---- projeto ----
 
-func (s *Server) projetoPath() string { return filepath.Join(s.dataDir, "projeto.json") }
+func (s *Server) projetoPath() string { return filepath.Join(s.dir(), "projeto.json") }
 
 func (s *Server) getProjeto(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
@@ -144,14 +158,14 @@ func escreveAtomico(path string, b []byte, perm os.FileMode) error {
 // ---- clipes ----
 
 func (s *Server) clipePath(n int) string {
-	return filepath.Join(s.dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))
+	return filepath.Join(s.dir(), "clipes", fmt.Sprintf("tomada%d.mp4", n))
 }
 
-func (s *Server) finalPath() string { return filepath.Join(s.dataDir, "curta.mp4") }
+func (s *Server) finalPath() string { return filepath.Join(s.dir(), "curta.mp4") }
 
 func (s *Server) listaClipes(w http.ResponseWriter, r *http.Request) {
 	ns := []int{}
-	ents, _ := os.ReadDir(filepath.Join(s.dataDir, "clipes"))
+	ents, _ := os.ReadDir(filepath.Join(s.dir(), "clipes"))
 	for _, e := range ents {
 		if m := reNomeClipe.FindStringSubmatch(e.Name()); m != nil {
 			n, _ := strconv.Atoi(m[1])
@@ -240,8 +254,114 @@ func (s *Server) servirFinal(w http.ResponseWriter, r *http.Request) {
 // ---- montagem ----
 
 type montarReq struct {
-	Cenas    []int `json:"cenas"`
-	Segundos int   `json:"segundos"`
+	Cenas          []int    `json:"cenas"`
+	Segundos       int      `json:"segundos"`
+	Musicas        []Musica `json:"musicas"`
+	VolumeOriginal *int     `json:"volume_original"`
+}
+
+// ---- músicas de fundo ----
+
+const maxMusica = 100 << 20 // 100 MiB
+
+// pareceAudio confere o cabeçalho: MP3 (ID3 ou quadro MPEG), WAV, OGG, FLAC, M4A/MP4 ou WebM.
+func pareceAudio(h []byte) bool {
+	switch {
+	case len(h) >= 3 && string(h[:3]) == "ID3":
+		return true
+	case len(h) >= 2 && h[0] == 0xFF && h[1]&0xE0 == 0xE0:
+		return true
+	case len(h) >= 12 && string(h[:4]) == "RIFF" && string(h[8:12]) == "WAVE":
+		return true
+	case len(h) >= 4 && (string(h[:4]) == "OggS" || string(h[:4]) == "fLaC"):
+		return true
+	}
+	return pareceVideo(h) // m4a e webm usam os mesmos contêineres
+}
+
+func numeroMusica(r *http.Request) (int, bool) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	return n, err == nil && n >= 1 && n <= 99
+}
+
+func (s *Server) listaMusicas(w http.ResponseWriter, r *http.Request) {
+	ns := []int{}
+	for n := 1; n <= 99; n++ {
+		if fileExists(musicaPath(s.dir(), n)) {
+			ns = append(ns, n)
+		}
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"musicas": ns})
+}
+
+func (s *Server) enviaMusica(w http.ResponseWriter, r *http.Request) {
+	n, ok := numeroMusica(r)
+	if !ok {
+		erroJSON(w, http.StatusBadRequest, "número de música inválido (1 a 99)")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxMusica)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		erroJSON(w, http.StatusBadRequest, "envio inválido ou maior que 100 MB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	f, _, err := r.FormFile("musica")
+	if err != nil {
+		erroJSON(w, http.StatusBadRequest, "faltou o campo 'musica'")
+		return
+	}
+	defer f.Close()
+	head := make([]byte, 12)
+	k, _ := io.ReadFull(f, head)
+	if !pareceAudio(head[:k]) {
+		erroJSON(w, http.StatusBadRequest, "o arquivo não parece áudio (use MP3, WAV, OGG, FLAC ou M4A)")
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		erroJSON(w, http.StatusInternalServerError, "falha ao ler o arquivo")
+		return
+	}
+	dst := musicaPath(s.dir(), n)
+	out, err := os.Create(dst + ".tmp")
+	if err != nil {
+		erroJSON(w, http.StatusInternalServerError, "falha ao salvar a música")
+		return
+	}
+	_, err = io.Copy(out, f)
+	out.Close()
+	if err == nil {
+		err = os.Rename(dst+".tmp", dst)
+	}
+	if err != nil {
+		os.Remove(dst + ".tmp")
+		erroJSON(w, http.StatusInternalServerError, "falha ao salvar a música")
+		return
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"ok": true, "musica": n})
+}
+
+func (s *Server) apagaMusica(w http.ResponseWriter, r *http.Request) {
+	n, ok := numeroMusica(r)
+	if !ok {
+		erroJSON(w, http.StatusBadRequest, "número de música inválido (1 a 99)")
+		return
+	}
+	if err := os.Remove(musicaPath(s.dir(), n)); err != nil && !os.IsNotExist(err) {
+		erroJSON(w, http.StatusInternalServerError, "falha ao apagar a música")
+		return
+	}
+	escreveJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) servirMusica(w http.ResponseWriter, r *http.Request) {
+	n, ok := numeroMusica(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, musicaPath(s.dir(), n))
 }
 
 func (s *Server) montar(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +378,8 @@ func (s *Server) montar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.montando.Unlock()
-	if err := Montar(r.Context(), s.dataDir, req.Cenas, req.Segundos, 1080, 1920); err != nil {
+	mix := Mix{Musicas: req.Musicas, VolOriginal: req.VolumeOriginal}
+	if err := Montar(r.Context(), s.dir(), req.Cenas, req.Segundos, 1080, 1920, mix); err != nil {
 		erroJSON(w, http.StatusBadRequest, err.Error())
 		return
 	}

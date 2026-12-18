@@ -225,7 +225,7 @@ func TestMontarDeVerdade(t *testing.T) {
 	gera(1, "-f", "lavfi", "-i", "testsrc=s=640x360:d=2:r=30", "-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest")
 	gera(2, "-f", "lavfi", "-i", "testsrc2=s=360x640:d=2:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p")
 
-	if err := Montar(context.Background(), dir, []int{1, 2}, 2, 270, 480); err != nil {
+	if err := Montar(context.Background(), dir, []int{1, 2}, 2, 270, 480, Mix{}); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "default=nw=1", filepath.Join(dir, "curta.mp4")).Output()
@@ -241,10 +241,10 @@ func TestMontarDeVerdade(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "trabalho")); err == nil {
 		t.Error("pasta de trabalho deveria ser removida")
 	}
-	if err := Montar(context.Background(), dir, []int{1, 9}, 2, 270, 480); err == nil {
+	if err := Montar(context.Background(), dir, []int{1, 9}, 2, 270, 480, Mix{}); err == nil {
 		t.Error("cena sem clipe deveria falhar")
 	}
-	if err := Montar(context.Background(), dir, []int{1, 1}, 2, 270, 480); err == nil {
+	if err := Montar(context.Background(), dir, []int{1, 1}, 2, 270, 480, Mix{}); err == nil {
 		t.Error("cena repetida deveria falhar")
 	}
 }

@@ -11,8 +11,12 @@ Você escreve o roteiro em cenas, copia o prompt de cada cena para o gerador de 
 | | Versão HTML | Versão Go |
 |---|---|---|
 | Como usar | Abra `web/index.html` no navegador | `go run .` ou `shorts-studio.exe` |
-| Roteiro, prompts, checklist | Sim (salvo no navegador) | Sim (salvo em `data/projeto.json`) |
-| Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/clipes/` |
+| Roteiro, prompts, checklist | Sim (salvo no navegador) | Sim (salvo em `data/projetos/<id>/projeto.json`) |
+| Histórico, renomear, duplicar, excluir | Sim | Sim |
+| Mesclar projetos | Só as cenas | Cenas, clipes e vídeos finais |
+| Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/projetos/<id>/clipes/` |
+| Rolo de filme (apagar, incluir, editar quadros) | Sim | Sim |
+| Músicas de fundo (várias) | Prévia e comando do FFmpeg | Mistura sozinho |
 | Montar `curta.mp4` | Só copia o script do FFmpeg | Monta sozinho (precisa de FFmpeg) |
 | Postar no YouTube | Não | Sim, com agendamento |
 
@@ -32,7 +36,13 @@ O servidor escuta só em `127.0.0.1` e recusa pedidos de outros sites (verifica 
 
 ### Montar o vídeo
 
-Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, corta em 4 s, coloca áudio silencioso nos clipes sem som e junta tudo em `data/curta.mp4`.
+Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, corta em 4 s, coloca áudio silencioso nos clipes sem som e junta tudo em `curta.mp4` dentro da pasta do projeto.
+
+**Música de fundo:** até 10 faixas, cada uma com início, volume e repetição, mais o volume do áudio original. Entram na mesma montagem, com fade e limitador.
+
+**Histórico e mesclagem:** os botões *Histórico* e *Ajuda* ficam no topo. Ao mesclar, as músicas de fundo não são copiadas, e os vídeos finais só são juntados se todos os projetos escolhidos tiverem um.
+
+**Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar, incluir imagens e editar (brilho, contraste, saturação, girar). A edição vale para o rolo, não altera os clipes nem a montagem.
 
 ### Postar no YouTube
 

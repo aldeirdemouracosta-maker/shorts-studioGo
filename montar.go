@@ -14,7 +14,7 @@ import (
 
 // Montar normaliza cada clipe (tamanho, 24 fps, áudio AAC), corta em `segundos` e junta
 // tudo em <dataDir>/curta.mp4. Clipes sem áudio ganham trilha silenciosa para o concat não quebrar.
-func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura, altura int) error {
+func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura, altura int, mix Mix) error {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return errors.New("FFmpeg não encontrado no PATH")
 	}
@@ -36,6 +36,10 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		if _, err := os.Stat(filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))); err != nil {
 			return fmt.Errorf("a cena %d não tem clipe", n)
 		}
+	}
+
+	if err := validaMix(dataDir, float64(len(cenas)*segundos), mix); err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
@@ -82,7 +86,104 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		os.Remove(tmp)
 		return fmt.Errorf("falha ao juntar os clipes: %w", err)
 	}
+	if len(mix.Musicas) > 0 {
+		misturado, err := misturaMusicas(ctx, dataDir, tmp, float64(len(cenas)*segundos), mix)
+		os.Remove(tmp)
+		if err != nil {
+			return err
+		}
+		tmp = misturado
+	}
 	return os.Rename(tmp, filepath.Join(dataDir, "curta.mp4"))
+}
+
+// Musica é uma faixa de fundo: começa em `Inicio` segundos, com volume 0 a 100.
+// Com Repetir, toca em loop até o fim do vídeo.
+type Musica struct {
+	N       int     `json:"n"`
+	Inicio  float64 `json:"inicio"`
+	Volume  int     `json:"volume"`
+	Repetir bool    `json:"repetir"`
+}
+
+// Mix reúne as faixas de fundo e o volume do áudio original dos clipes (padrão 100).
+type Mix struct {
+	Musicas     []Musica
+	VolOriginal *int
+}
+
+const maxMusicas = 10
+
+func musicaPath(dataDir string, n int) string {
+	return filepath.Join(dataDir, "musicas", fmt.Sprintf("musica%d.audio", n))
+}
+
+func validaMix(dataDir string, dur float64, mix Mix) error {
+	if len(mix.Musicas) > maxMusicas {
+		return fmt.Errorf("no máximo %d músicas de fundo", maxMusicas)
+	}
+	if mix.VolOriginal != nil && (*mix.VolOriginal < 0 || *mix.VolOriginal > 100) {
+		return errors.New("volume do áudio original deve estar entre 0 e 100")
+	}
+	for _, m := range mix.Musicas {
+		switch {
+		case m.N < 1 || m.N > 99:
+			return fmt.Errorf("música inválida: %d", m.N)
+		case m.Volume < 0 || m.Volume > 100:
+			return fmt.Errorf("volume da música %d deve estar entre 0 e 100", m.N)
+		case m.Inicio < 0 || m.Inicio >= dur:
+			return fmt.Errorf("a música %d começa fora do vídeo (0 a %.0f s)", m.N, dur)
+		}
+		if _, err := os.Stat(musicaPath(dataDir, m.N)); err != nil {
+			return fmt.Errorf("a música %d não foi enviada", m.N)
+		}
+	}
+	return nil
+}
+
+// filtroMusicas monta o filtro do FFmpeg: [0:a] é o áudio dos clipes e [1:a], [2:a]... as músicas.
+func filtroMusicas(mix Mix, dur float64) string {
+	vo := 100
+	if mix.VolOriginal != nil {
+		vo = *mix.VolOriginal
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[0:a]volume=%.2f[a0];", float64(vo)/100)
+	rotulos := "[a0]"
+	for i, m := range mix.Musicas {
+		ms := int(m.Inicio * 1000)
+		fmt.Fprintf(&b, "[%d:a]aresample=44100,aformat=channel_layouts=stereo,volume=%.2f,afade=t=in:d=1,adelay=%d|%d[m%d];",
+			i+1, float64(m.Volume)/100, ms, ms, i)
+		rotulos += fmt.Sprintf("[m%d]", i)
+	}
+	fim := dur - 1
+	if fim < 0 {
+		fim = 0
+	}
+	fmt.Fprintf(&b, "%samix=inputs=%d:duration=first:normalize=0,alimiter=limit=0.97,afade=t=out:st=%.2f:d=1[af]",
+		rotulos, len(mix.Musicas)+1, fim)
+	return b.String()
+}
+
+func misturaMusicas(ctx context.Context, dataDir, video string, dur float64, mix Mix) (string, error) {
+	if err := validaMix(dataDir, dur, mix); err != nil {
+		return "", err
+	}
+	args := []string{"-y", "-v", "error", "-i", video}
+	for _, m := range mix.Musicas {
+		if m.Repetir {
+			args = append(args, "-stream_loop", "-1")
+		}
+		args = append(args, "-i", musicaPath(dataDir, m.N))
+	}
+	saida := filepath.Join(dataDir, "curta.musica.mp4")
+	args = append(args, "-filter_complex", filtroMusicas(mix, dur), "-map", "0:v", "-map", "[af]",
+		"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", fmt.Sprintf("%.2f", dur), "-movflags", "+faststart", saida)
+	if err := rodaFFmpeg(ctx, args...); err != nil {
+		os.Remove(saida)
+		return "", fmt.Errorf("falha ao misturar a música: %w", err)
+	}
+	return saida, nil
 }
 
 func temAudio(ctx context.Context, arquivo string) bool {
