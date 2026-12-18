@@ -105,6 +105,10 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .thumb .capa-mini{position:absolute;right:6px;bottom:6px;width:38%;height:auto;object-fit:cover;aspect-ratio:9/16;border:2px solid var(--amber);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
 .mover{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .alca{cursor:grab;user-select:none;padding:2px 6px;color:var(--mute);font-size:18px;line-height:1}
+.scene{cursor:grab}
+.scene textarea{cursor:text}
+.scene select,.scene button,.scene label{cursor:pointer}
+.em-arrasto textarea,.em-arrasto select,.em-arrasto input,.em-arrasto button,.em-arrasto label{pointer-events:none}   /* campos não aceitam "soltar": deixa o cartão receber */
 .scene.arrastando{opacity:.45}
 .scene.alvo{outline:2px dashed var(--amber);outline-offset:2px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#111;padding:8px 14px;border-radius:6px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -264,11 +268,11 @@ function renderRoteiro(){
     const b=e.target.closest("[data-cp]"); if(b) return copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo);
     const m=e.target.closest("[data-mv]"); if(m) moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
   };
-  // arrastar e soltar: só o cartão pela alça ⠿ fica arrastável, para não atrapalhar a seleção de texto
+  // arrastar e soltar: o cartão inteiro arrasta, menos a partir de campos e botões (para editar e selecionar texto)
   let de=-1;
-  g.onpointerdown = e=>{ const c=e.target.closest(".scene"); if(c) c.draggable=!!e.target.closest(".alca"); };
-  g.ondragstart = e=>{ const c=e.target.closest(".scene"); if(!c||!c.draggable) return; de=+c.dataset.i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(de)); c.classList.add("arrastando"); };
-  g.ondragend = ()=>{ de=-1; g.querySelectorAll(".scene").forEach(c=>{ c.draggable=false; c.classList.remove("arrastando","alvo"); }); };
+  g.onpointerdown = e=>{ const c=e.target.closest(".scene"); if(c) c.draggable=!e.target.closest("textarea,input,select,button,label,option"); };
+  g.ondragstart = e=>{ const c=e.target.closest(".scene"); if(!c||!c.draggable) return; de=+c.dataset.i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(de)); c.classList.add("arrastando"); requestAnimationFrame(()=>g.classList.add("em-arrasto")); };
+  g.ondragend = ()=>{ de=-1; g.classList.remove("em-arrasto"); g.querySelectorAll(".scene").forEach(c=>{ c.draggable=false; c.classList.remove("arrastando","alvo"); }); };
   g.ondragover = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); g.querySelectorAll(".alvo").forEach(x=>x.classList.remove("alvo")); if(c&&+c.dataset.i!==de) c.classList.add("alvo"); };
   g.ondrop = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); const para=c?+c.dataset.i:-1, origem=de; de=-1; if(para>=0&&para!==origem) moveCena(origem,para); };
 }
@@ -698,7 +702,7 @@ function abrirAjuda(){
     <dt>Prompt negativo</dt><dd>O que o gerador deve evitar.</dd>
     <dt>+ Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
-    <dt>Reordenar cenas</dt><dd>Arraste uma cena pela alça <b>⠿</b> e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status e o clipe acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
+    <dt>Reordenar cenas</dt><dd>Arraste uma cena (pela alça <b>⠿</b>, pela imagem ou pelo título) e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status e o clipe acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
     <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>
