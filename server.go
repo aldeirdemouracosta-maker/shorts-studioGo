@@ -57,6 +57,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /api/projeto", s.getProjeto)
 	m.HandleFunc("PUT /api/projeto", s.putProjeto)
 	m.HandleFunc("GET /api/clipes", s.listaClipes)
+	m.HandleFunc("POST /api/clipes/ordem", s.ordenaClipes)
 	m.HandleFunc("POST /api/clipes/{n}", s.enviaClipe)
 	m.HandleFunc("GET /clipes/{nome}", s.servirClipe)
 	m.HandleFunc("GET /api/musicas", s.listaMusicas)
@@ -233,6 +234,62 @@ func (s *Server) enviaClipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	escreveJSON(w, http.StatusOK, map[string]any{"ok": true, "cena": n})
+}
+
+// ordenaClipes reordena as cenas: ordem[i] é o número (1 a N) da cena que passa
+// a ocupar a posição i+1. Só os arquivos dos clipes mudam de nome; o texto das
+// cenas é gravado pela página em PUT /api/projeto.
+func (s *Server) ordenaClipes(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Ordem []int `json:"ordem"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		erroJSON(w, http.StatusBadRequest, "pedido inválido")
+		return
+	}
+	n := len(req.Ordem)
+	if n < 1 || n > 99 {
+		erroJSON(w, http.StatusBadRequest, "a ordem precisa ter de 1 a 99 cenas")
+		return
+	}
+	vistos := make(map[int]bool, n)
+	for _, v := range req.Ordem {
+		if v < 1 || v > n || vistos[v] {
+			erroJSON(w, http.StatusBadRequest, "a ordem precisa ser uma permutação de 1 a N")
+			return
+		}
+		vistos[v] = true
+	}
+	if !s.montando.TryLock() {
+		erroJSON(w, http.StatusConflict, "há uma montagem em andamento; espere terminar")
+		return
+	}
+	defer s.montando.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// fase 1: tira os clipes do caminho com nomes temporários; fase 2: põe nos novos números
+	type mov struct{ tmp, dst string }
+	var movs []mov
+	for i, antigo := range req.Ordem {
+		src := s.clipePath(antigo)
+		if _, err := os.Stat(src); err != nil {
+			continue
+		}
+		tmp := src + ".mv"
+		if err := os.Rename(src, tmp); err != nil {
+			erroJSON(w, http.StatusInternalServerError, "falha ao reordenar os clipes")
+			return
+		}
+		movs = append(movs, mov{tmp, s.clipePath(i + 1)})
+	}
+	for _, m := range movs {
+		if err := os.Rename(m.tmp, m.dst); err != nil {
+			erroJSON(w, http.StatusInternalServerError, "falha ao reordenar os clipes")
+			return
+		}
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) servirClipe(w http.ResponseWriter, r *http.Request) {

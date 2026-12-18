@@ -102,6 +102,10 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .hist-item.atual{border-color:var(--amber)}
 .badge{font-family:var(--mono);font-size:11px;color:var(--amber);border:1px solid var(--amber);border-radius:99px;padding:0 7px}
 .mini{padding:3px 9px;font-size:12px}
+.mover{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.alca{cursor:grab;user-select:none;padding:2px 6px;color:var(--mute);font-size:18px;line-height:1}
+.scene.arrastando{opacity:.45}
+.scene.alvo{outline:2px dashed var(--amber);outline-offset:2px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#111;padding:8px 14px;border-radius:6px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
 .toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -227,11 +231,12 @@ function renderRoteiro(){
   $("#copyAll").onclick = ()=> copy(S.cenas.map((c,i)=>`CENA ${i+1} — ${c.plano}\n${fullPrompt(i)}\nNEGATIVO: ${S.negativo}`).join("\n\n"));
   const g = $("#cenas");
   S.cenas.forEach((c,i)=>{
-    const d = document.createElement("article"); d.className="panel scene";
+    const d = document.createElement("article"); d.className="panel scene"; d.dataset.i=i;
     const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
     d.innerHTML = `<div class="thumb">${media}</div>
     <div>
-      <h3>Cena ${i+1} · ${esc(c.plano)}</h3>
+      <div class="row" style="justify-content:space-between;gap:6px"><h3 style="margin:0">Cena ${i+1} · ${esc(c.plano)}</h3>
+        <span class="mover"><button class="btn ghost small mini" data-mv="${i}" data-d="-1" aria-label="Subir a cena ${i+1}" ${i===0?"disabled":""}>↑</button><button class="btn ghost small mini" data-mv="${i}" data-d="1" aria-label="Descer a cena ${i+1}" ${i===S.cenas.length-1?"disabled":""}>↓</button><span class="alca" title="Arraste para reordenar" aria-hidden="true">⠿</span></span></div>
       <p class="meta">${esc(c.acao)}</p>
       <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
       <div class="row" style="margin-top:8px;justify-content:space-between">
@@ -254,7 +259,33 @@ function renderRoteiro(){
       } else { clips[i]=URL.createObjectURL(f); feito(); }
     }
   };
-  g.onclick = e=>{ const b=e.target.closest("[data-cp]"); if(b) copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo); };
+  g.onclick = e=>{
+    const b=e.target.closest("[data-cp]"); if(b) return copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo);
+    const m=e.target.closest("[data-mv]"); if(m) moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
+  };
+  // arrastar e soltar: só o cartão pela alça ⠿ fica arrastável, para não atrapalhar a seleção de texto
+  let de=-1;
+  g.onpointerdown = e=>{ const c=e.target.closest(".scene"); if(c) c.draggable=!!e.target.closest(".alca"); };
+  g.ondragstart = e=>{ const c=e.target.closest(".scene"); if(!c||!c.draggable) return; de=+c.dataset.i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(de)); c.classList.add("arrastando"); };
+  g.ondragend = ()=>{ de=-1; g.querySelectorAll(".scene").forEach(c=>{ c.draggable=false; c.classList.remove("arrastando","alvo"); }); };
+  g.ondragover = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); g.querySelectorAll(".alvo").forEach(x=>x.classList.remove("alvo")); if(c&&+c.dataset.i!==de) c.classList.add("alvo"); };
+  g.ondrop = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); const para=c?+c.dataset.i:-1, origem=de; de=-1; if(para>=0&&para!==origem) moveCena(origem,para); };
+}
+// move a cena de a para b (o clipe, o status e o prompt acompanham a cena)
+let movendo=false;
+async function moveCena(a,b){
+  const n=S.cenas.length; if(movendo||a===b||b<0||b>=n) return;
+  movendo=true;
+  try{
+    const ordem=S.cenas.map((_,i)=>i); ordem.splice(b,0,ordem.splice(a,1)[0]);   // ordem[nova] = antiga
+    if(API){ await salvaPendente(); await api("api/clipes/ordem",{method:"POST",headers:JSONH,body:JSON.stringify({ordem:ordem.map(i=>i+1)})}); }
+    const novoClips={}; ordem.forEach((velho,novo)=>{ if(clips[velho]) novoClips[novo]=API?"clipes/tomada"+(novo+1)+".mp4?"+Date.now():clips[velho]; });
+    for(const k in clips) delete clips[k]; Object.assign(clips,novoClips);
+    S.cenas=ordem.map(i=>S.cenas[i]); roloQuadros=null;
+    save(); renderRoteiro(); stats();
+    toast("Cena "+(a+1)+" movida para a posição "+(b+1)+(API&&final?". Monte o vídeo de novo para refletir a ordem.":""));
+  }catch(err){ toast("Não consegui reordenar: "+err.message); }
+  movendo=false;
 }
 
 let seqI = 0, final = 0;   // final = carimbo do último curta.mp4 montado pelo servidor
@@ -631,6 +662,7 @@ function abrirAjuda(){
     <dt>Prompt negativo</dt><dd>O que o gerador deve evitar.</dd>
     <dt>+ Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
+    <dt>Reordenar cenas</dt><dd>Arraste uma cena pela alça <b>⠿</b> e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status e o clipe acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
     <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>

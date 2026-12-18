@@ -15,6 +15,7 @@ Você escreve o roteiro em cenas, copia o prompt de cada cena para o gerador de 
 | Histórico, renomear, duplicar, excluir | Sim | Sim |
 | Mesclar projetos | Só as cenas | Cenas, clipes e vídeos finais |
 | Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/projetos/<id>/clipes/` |
+| Reordenar cenas (arrastar ou setas) | Sim | Sim, e os clipes acompanham |
 | Rolo de filme (apagar e incluir quadros) | Sim | Sim |
 | Músicas de fundo (várias) | Prévia com música e comando do FFmpeg | Prévia e mistura sozinho |
 | Montar `curta.mp4` | Só copia o script do FFmpeg | Monta sozinho (precisa de FFmpeg) |

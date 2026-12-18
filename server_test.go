@@ -248,3 +248,31 @@ func TestMontarDeVerdade(t *testing.T) {
 		t.Error("cena repetida deveria falhar")
 	}
 }
+
+func TestOrdenarClipes(t *testing.T) {
+	s, h := novoServidor(t)
+	// três cenas; a 2 não tem clipe. Cada arquivo guarda o próprio número para conferirmos a troca.
+	for _, n := range []int{1, 3} {
+		os.MkdirAll(filepath.Dir(s.clipePath(n)), 0o755)
+		os.WriteFile(s.clipePath(n), []byte(fmt.Sprintf("clipe-%d", n)), 0o644)
+	}
+	post := func(corpo string) int {
+		return pedido(h, "POST", "/api/clipes/ordem", strings.NewReader(corpo), nil).Code
+	}
+	// nova ordem: cena 3, cena 1, cena 2  ->  o clipe 3 vai para a posição 1 e o 1 para a 2
+	if c := post(`{"ordem":[3,1,2]}`); c != 200 {
+		t.Fatalf("ordem válida deu %d", c)
+	}
+	le := func(n int) string { b, _ := os.ReadFile(s.clipePath(n)); return string(b) }
+	if le(1) != "clipe-3" || le(2) != "clipe-1" {
+		t.Fatalf("clipes fora de lugar: 1=%q 2=%q", le(1), le(2))
+	}
+	if _, err := os.Stat(s.clipePath(3)); err == nil {
+		t.Fatal("a posição 3 não tinha clipe e deveria ficar vazia")
+	}
+	for _, ruim := range []string{`{"ordem":[]}`, `{"ordem":[1,1,2]}`, `{"ordem":[1,2,4]}`, `{"ordem":[0,1,2]}`, `isso não é json`} {
+		if c := post(ruim); c != 400 {
+			t.Fatalf("%s deveria dar 400, veio %d", ruim, c)
+		}
+	}
+}
