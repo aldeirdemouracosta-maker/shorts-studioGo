@@ -1103,6 +1103,17 @@ function tocar(ids,pause){
 
 const prontoPost = p => !!(p.ia&&p.dir&&p.leg&&p.quando&&p.titulo.trim()&&p.texto.trim());
 const PLAT = {yt:"YouTube Shorts", tt:"TikTok", ig:"Instagram Reels"};
+async function iaSugere(k){
+  if(iaBusy) return;
+  const resumo=(S.nome?S.nome+"\n":"")+S.cenas.map((c,i)=>`Cena ${i+1}: ${c.acao||c.plano}`).join("\n");
+  if(!iaSt) await iaCarrega();
+  try{
+    toast("Pensando…");
+    const r=await iaChama("api/ia/publicar",{provedor:iaProv,plataforma:k,ideia:resumo});
+    const p=S.posts[k]; p.titulo=r.titulo; p.texto=r.texto; p.leg=false;
+    save(); renderPublicar(); toast("Sugestão aplicada: revise e marque “Revisei legenda” (Ctrl+Z desfaz)");
+  }catch(err){ toast("A IA não respondeu: "+err.message); }
+}
 function renderPublicar(){
   const el=$("#publicar");
   el.innerHTML = `<div class="grid" style="margin-top:0">` + Object.keys(PLAT).map(k=>{
@@ -1115,7 +1126,7 @@ function renderPublicar(){
       <label class="check"><input type="checkbox" data-f="ia" ${p.ia?'checked':''}> Marquei o vídeo como conteúdo gerado por IA</label>
       <label class="check"><input type="checkbox" data-f="dir" ${p.dir?'checked':''}> Tenho direitos sobre imagem, texto e música</label>
       <label class="check"><input type="checkbox" data-f="leg" ${p.leg?'checked':''}> Revisei legenda e hashtags</label>
-      <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${k==='yt'&&!API?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
+      <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${API?`<button class="btn ghost small" data-sug="${k}">Sugerir com IA</button>`:""}${k==='yt'&&!API?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
       ${k!=='yt'?'<p class="sub" style="margin:0;font-size:13px">O estúdio ainda não envia para este serviço: copie o título e a legenda e publique pelo próprio aplicativo.</p>':""}
       ${k==='yt'&&API?`<div class="ytenvio" id="ytbox"><h4>Enviar ao YouTube</h4><p class="sub" id="ytst" style="margin:0 0 10px">Verificando…</p><div class="actions" id="ytact"></div><pre id="ytout" hidden></pre></div>`:""}
     </article>`;
@@ -1127,7 +1138,7 @@ function renderPublicar(){
     const p=S.posts[a.dataset.k]; const f=e.target.dataset.f; p[f]= e.target.type==="checkbox"? e.target.checked : e.target.value; save();
     if(e.type==="change"){ const ok=prontoPost(p); const s=$(".ready,.notready",a); s.className=ok?"ready":"notready"; s.textContent=ok?"pronto para agendar":"faltam itens"; }
   };
-  el.onclick = e=>{ const x=e.target.closest("[data-ex]"); if(x){ const p=S.posts.yt; if(!p.ia) return toast("Marque a declaração de conteúdo de IA antes de exportar"); copy(JSON.stringify({video:"curta.mp4",titulo:p.titulo,texto:p.texto,quando:p.quando,conteudo_ia:p.ia},null,2)); return; } const b=e.target.closest("[data-cp]"); if(b){ const p=S.posts[b.dataset.cp]; copy(p.titulo+"\n\n"+p.texto); } };
+  el.onclick = e=>{ const sg=e.target.closest("[data-sug]"); if(sg) return iaSugere(sg.dataset.sug); const x=e.target.closest("[data-ex]"); if(x){ const p=S.posts.yt; if(!p.ia) return toast("Marque a declaração de conteúdo de IA antes de exportar"); copy(JSON.stringify({video:"curta.mp4",titulo:p.titulo,texto:p.texto,quando:p.quando,conteudo_ia:p.ia},null,2)); return; } const b=e.target.closest("[data-cp]"); if(b){ const p=S.posts[b.dataset.cp]; copy(p.titulo+"\n\n"+p.texto); } };
 }
 
 async function ytInit(){

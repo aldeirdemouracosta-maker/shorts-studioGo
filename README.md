@@ -86,11 +86,11 @@ cd conector-ia
 cargo build --release
 ```
 
-Na aba *Roteiro*, abra **Gerar com IA**, escolha o provedor, cole a chave em *Conexão* e use **Salvar e testar**. Depois: descreva a ideia e **Gerar roteiro**, ou use **Melhorar com IA** em uma cena. O resultado entra no projeto e pode ser desfeito com Ctrl+Z.
+Na aba *Publicar*, **Sugerir com IA** escreve título e legenda de cada plataforma a partir das cenas (a caixa "Revisei legenda" volta a ficar desmarcada). Na aba *Roteiro*, abra **Gerar com IA**, escolha o provedor, cole a chave em *Conexão* e use **Salvar e testar**. Depois: descreva a ideia e **Gerar roteiro**, ou use **Melhorar com IA** em uma cena. O resultado entra no projeto e pode ser desfeito com Ctrl+Z.
 
 - A configuração fica em `data/ia.json` (fora do Git). Também valem as variáveis `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` e `OPENAI_API_KEY`.
 - O Go procura o conector em `ESTUDIO_CONECTOR`, ao lado do executável, em `conector-ia/target/release` ou no `PATH`.
-- Contrato: o Go executa `conector-ia --config data/ia.json`, escreve um pedido JSON na entrada (`acao`: `roteiro`, `melhorar`, `testar` ou `modelos`) e lê `{"ok":true,...}` ou `{"ok":false,"erro":"..."}` na saída.
+- Contrato: o Go executa `conector-ia --config data/ia.json`, escreve um pedido JSON na entrada (`acao`: `roteiro`, `melhorar`, `publicar`, `testar` ou `modelos`) e lê `{"ok":true,...}` ou `{"ok":false,"erro":"..."}` na saída.
 - Cada pedido envia à IA só a ideia ou o prompt da cena (nunca imagens, vídeos ou outros dados do projeto).
 
 ## Testes

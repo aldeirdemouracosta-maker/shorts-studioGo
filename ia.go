@@ -276,13 +276,14 @@ func (s *Server) iaSalva(w http.ResponseWriter, r *http.Request) {
 }
 
 type iaPedidoReq struct {
-	Provedor  string `json:"provedor"`
-	Modelo    string `json:"modelo"`
-	Ideia     string `json:"ideia"`
-	NCenas    int    `json:"n_cenas"`
-	Estilo    string `json:"estilo"`
-	Prompt    string `json:"prompt"`
-	Instrucao string `json:"instrucao"`
+	Provedor   string `json:"provedor"`
+	Modelo     string `json:"modelo"`
+	Ideia      string `json:"ideia"`
+	NCenas     int    `json:"n_cenas"`
+	Estilo     string `json:"estilo"`
+	Prompt     string `json:"prompt"`
+	Instrucao  string `json:"instrucao"`
+	Plataforma string `json:"plataforma"`
 }
 
 // iaFazer é a base das rotas que falam com a IA: lê o pedido, valida, chama o conector (um por vez) e responde.
@@ -311,7 +312,7 @@ func (s *Server) iaFazer(acao string, extra func(*iaPedidoReq) error) http.Handl
 		resp, err := s.chamaConector(r.Context(), map[string]any{
 			"acao": acao, "provedor": req.Provedor, "modelo": limitaTexto(req.Modelo, 100),
 			"ideia": limitaTexto(req.Ideia, 2000), "n_cenas": req.NCenas, "estilo": limitaTexto(req.Estilo, 1500),
-			"prompt": limitaTexto(req.Prompt, 2000), "instrucao": limitaTexto(req.Instrucao, 500),
+			"prompt": limitaTexto(req.Prompt, 2000), "instrucao": limitaTexto(req.Instrucao, 500), "plataforma": req.Plataforma,
 		})
 		if err != nil {
 			erroJSON(w, http.StatusBadGateway, err.Error())
@@ -332,6 +333,15 @@ func (s *Server) iaRotas(m *http.ServeMux) {
 		}
 		if r.NCenas < 0 || r.NCenas > 12 {
 			return errors.New("o número de cenas deve ficar entre 1 e 12")
+		}
+		return nil
+	}))
+	m.HandleFunc("POST /api/ia/publicar", s.iaFazer("publicar", func(r *iaPedidoReq) error {
+		if r.Plataforma != "yt" && r.Plataforma != "tt" && r.Plataforma != "ig" {
+			return errors.New("plataforma desconhecida (use yt, tt ou ig)")
+		}
+		if strings.TrimSpace(r.Ideia) == "" {
+			return errors.New("o vídeo ainda não tem cenas para resumir")
 		}
 		return nil
 	}))

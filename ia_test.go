@@ -41,6 +41,8 @@ func conectorFalso() {
 		resp = map[string]any{"ok": false, "erro": "falta a chave de API do Claude: informe na tela de IA"}
 	case ped["acao"] == "roteiro":
 		resp = map[string]any{"ok": true, "nome": "Teste", "cenas": []any{map[string]any{"plano": "Geral", "acao": "a", "prompt": "p"}}}
+	case ped["acao"] == "publicar":
+		resp = map[string]any{"ok": true, "titulo": "T " + fmt.Sprint(ped["plataforma"]), "texto": "L"}
 	case ped["acao"] == "melhorar":
 		resp = map[string]any{"ok": true, "prompt": "melhor: " + fmt.Sprint(ped["prompt"])}
 	default:
@@ -180,6 +182,24 @@ func TestIAMelhorarETestar(t *testing.T) {
 	}
 	if w := pedido(h, "POST", "/api/ia/testar", strings.NewReader(`{"provedor":"ollama"}`), hJSON); w.Code != 200 {
 		t.Errorf("testar: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestIAPublicar(t *testing.T) {
+	log := usaConectorFalso(t)
+	_, h := novoServidor(t)
+	w := pedido(h, "POST", "/api/ia/publicar", strings.NewReader(`{"plataforma":"ig","ideia":"Cena 1: deserto"}`), hJSON)
+	if r := json2(t, w); w.Code != 200 || r["titulo"] != "T ig" {
+		t.Errorf("publicar: %d %v", w.Code, r)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), `"plataforma":"ig"`) {
+		t.Errorf("o conector deveria receber a plataforma: %s", b)
+	}
+	for _, c := range []string{`{"plataforma":"x","ideia":"a"}`, `{"plataforma":"yt","ideia":" "}`} {
+		if w := pedido(h, "POST", "/api/ia/publicar", strings.NewReader(c), hJSON); w.Code != 400 {
+			t.Errorf("%s deveria dar 400, deu %d", c, w.Code)
+		}
 	}
 }
 

@@ -25,6 +25,8 @@ pub struct Pedido {
     pub prompt: String,
     #[serde(default)]
     pub instrucao: String,
+    #[serde(default)]
+    pub plataforma: String,
 }
 
 const SISTEMA_ROTEIRO: &str = "Você é roteirista de vídeos curtos verticais (9:16) para YouTube Shorts, TikTok e Reels, feitos com geradores de vídeo por IA. Cada cena dura cerca de 4 segundos. \
@@ -108,6 +110,37 @@ fn melhora(cfg: &Config, p: &Pedido) -> Result<Value, String> {
     Ok(json!({ "ok": true, "prompt": novo }))
 }
 
+const SISTEMA_PUBLICAR: &str = "Você escreve título e legenda para vídeos curtos verticais. Responda SOMENTE com um objeto JSON no formato {\"titulo\": \"...\", \"texto\": \"...\"}. \
+Escreva em português, sem exageros nem promessas falsas, e termine a legenda com 3 hashtags relevantes. Descreva só o que o vídeo mostra.";
+
+/// Regras de cada plataforma: nome, limite do título e orientação de tom.
+fn regras(plataforma: &str) -> Option<(&'static str, usize, &'static str)> {
+    match plataforma {
+        "yt" => Some(("YouTube Shorts", 100, "título de até 90 caracteres que desperte curiosidade; legenda de 1 a 3 frases, inclua #shorts")),
+        "tt" => Some(("TikTok", 100, "título curto de até 60 caracteres; legenda direta de até 150 caracteres")),
+        "ig" => Some(("Instagram Reels", 100, "título curto de até 60 caracteres; legenda de até 220 caracteres, tom pessoal")),
+        _ => None,
+    }
+}
+
+fn publica(cfg: &Config, p: &Pedido) -> Result<Value, String> {
+    let (nome, max_titulo, guia) = regras(&p.plataforma).ok_or("plataforma desconhecida (use yt, tt ou ig)")?;
+    let resumo = corta(&p.ideia, 2000);
+    if resumo.is_empty() {
+        return Err("o vídeo ainda não tem cenas para resumir".into());
+    }
+    let alvo = resolve(cfg, &p.provedor, &p.modelo)?;
+    let usuario = format!("Plataforma: {nome}\nRegras: {guia}\nO que acontece no vídeo, cena a cena:\n{resumo}");
+    let texto = pergunta(&alvo, SISTEMA_PUBLICAR, &usuario, true)?;
+    let v = extrai_json(&texto)?;
+    let titulo = campo(&v, "titulo", max_titulo);
+    let legenda = campo(&v, "texto", 500);
+    if titulo.is_empty() || legenda.is_empty() {
+        return Err("a IA não devolveu título e legenda".into());
+    }
+    Ok(json!({ "ok": true, "titulo": titulo, "texto": legenda }))
+}
+
 fn testa(cfg: &Config, p: &Pedido) -> Result<Value, String> {
     let alvo = resolve(cfg, &p.provedor, &p.modelo)?;
     let r = pergunta(&alvo, "Responda apenas com a palavra: ok", "Teste de conexão.", false)?;
@@ -127,6 +160,7 @@ pub fn executa(cfg: &Config, p: &Pedido) -> Value {
     let r = match p.acao.as_str() {
         "roteiro" => faz_roteiro(cfg, p),
         "melhorar" => melhora(cfg, p),
+        "publicar" => publica(cfg, p),
         "testar" => testa(cfg, p),
         "modelos" => lista_modelos(cfg, p),
         outra => Err(format!("ação desconhecida: {outra:?}")),
@@ -215,6 +249,26 @@ mod testes {
         let usuario = serde_json::from_str::<Value>(&rx.recv().unwrap().corpo).unwrap()["messages"][1]["content"].as_str().unwrap().to_string();
         assert!(usuario.contains("Elijah asleep") && usuario.contains("mais luz dourada") && usuario.contains("não repita"), "{usuario}");
         assert_eq!(executa(&cfg_ollama(&url), &pedido("melhorar"))["ok"], false);
+    }
+
+    #[test]
+    fn publicar_titulo_e_legenda() {
+        let longo = "t".repeat(300);
+        let (url, rx) = servidor(200, &resposta_ollama(&json!({"titulo": longo, "texto": "Legenda #a #b #c"}).to_string()));
+        let mut p = pedido("publicar");
+        p.plataforma = "tt".into();
+        p.ideia = "Cena 1: deserto".into();
+        let r = executa(&cfg_ollama(&url), &p);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["titulo"].as_str().unwrap().len(), 100, "título limitado");
+        assert_eq!(r["texto"], "Legenda #a #b #c");
+        let usuario = serde_json::from_str::<Value>(&rx.recv().unwrap().corpo).unwrap()["messages"][1]["content"].as_str().unwrap().to_string();
+        assert!(usuario.contains("TikTok") && usuario.contains("Cena 1: deserto"), "{usuario}");
+        p.plataforma = "x".into();
+        assert!(executa(&cfg_ollama(&url), &p)["erro"].as_str().unwrap().contains("plataforma"));
+        let mut q = pedido("publicar");
+        q.plataforma = "yt".into();
+        assert!(executa(&cfg_ollama(&url), &q)["erro"].as_str().unwrap().contains("cenas"));
     }
 
     #[test]
