@@ -177,7 +177,21 @@ textarea:focus,input:focus,select:focus{border-color:var(--amber);outline:none;b
   nav button::before{display:none}
   main{padding:14px}
   .grid{grid-template-columns:minmax(0,1fr)}
-}@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+}#btnDesfazer{--m:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M9%2014%204%209l5-5'%2F%3E%3Cpath%20d%3D'M4%209h10.5a5.5%205.5%200%200%201%200%2011H11'%2F%3E%3C%2Fsvg%3E")}
+.player{position:relative}
+.legenda{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);max-width:88%;background:rgba(0,0,0,.58);color:#fff;font-weight:700;font-size:clamp(13px,3.4vw,22px);line-height:1.25;padding:.35em .7em;border-radius:6px;text-align:center;pointer-events:none;white-space:pre-line}
+.alca{touch-action:none}
+details.aj{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+details.aj summary{cursor:pointer;font-size:13px;color:var(--mute);list-style:none;display:flex;gap:8px;align-items:center}
+details.aj summary::-webkit-details-marker{display:none}
+details.aj summary::before{content:"▸";color:var(--amber);transition:transform .15s}
+details.aj[open] summary::before{transform:rotate(90deg)}
+.aj-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin-top:8px}
+.aj-grid label:nth-child(n+3){grid-column:1/-1}
+.aj-grid label{margin:0;font-size:11px}
+.aj-grid input,.aj-grid select{width:100%;min-width:0;background:#151311;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px}
+.aj-info{font-size:12px;margin:8px 0 2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
@@ -188,7 +202,7 @@ textarea:focus,input:focus,select:focus{border-color:var(--amber);outline:none;b
   </div>
   <div class="row" style="gap:14px">
     <div class="stats" id="stats"></div>
-    <div class="tools"><button class="btn ghost small" id="btnHist">Histórico</button><button class="btn ghost small" id="btnAjuda">Ajuda</button></div>
+    <div class="tools"><button class="btn ghost small" id="btnDesfazer" title="Desfazer (Ctrl+Z)">Desfazer</button><button class="btn ghost small" id="btnHist">Histórico</button><button class="btn ghost small" id="btnAjuda">Ajuda</button></div>
   </div>
 </header>
 <nav role="tablist" aria-label="Etapas">
@@ -259,6 +273,7 @@ function gravaAgora(){
   return Promise.resolve();
 }
 function save(){
+  registra();
   clearTimeout(saveT); saveT=setTimeout(()=>{ saveT=null; gravaAgora().catch(()=>toast("Não consegui salvar")); },API?400:0);
   window.claude?.hot?.snapshot?.(()=>({tab:cur}));
 }
@@ -287,10 +302,105 @@ function tab(n){
 }
 document.querySelector("nav").addEventListener("click",e=>{ const b=e.target.closest("button"); if(b) tab(b.dataset.tab); });
 
+// ---- ajustes por cena: início, duração, transição e texto na tela ----
+const clipDur = {};   // índice da cena -> duração real do clipe (medida pelo navegador)
+const fmtS = x => String(+x.toFixed(1)).replace(".",",");
+const iniC = c => Math.max(0,+c.ini||0);
+function durCena(i){
+  const c=S.cenas[i]; let d=(+c.dur>0)?+c.dur:4;
+  if(clipDur[i]>0) d=Math.min(d,Math.max(0.3,clipDur[i]-iniC(c)));
+  return d;
+}
+// duração do vídeo final: soma das cenas menos o que cada dissolver (0,5 s) e emenda vizinha consomem (mesma conta do servidor)
+function durTotal(ids){
+  ids=ids||S.cenas.map((_,i)=>i);
+  const d=ids.map(durCena); if(!d.length) return 0;
+  const mistura=ids.some((i,k)=>k>0&&S.cenas[i].trans==="dissolver");
+  let cur=d[0];
+  for(let k=1;k<d.length;k++){ let t=0; if(mistura){ t=S.cenas[ids[k]].trans==="dissolver"?0.5:0.084; t=Math.min(t,d[k]/2,cur/2); } cur+=d[k]-t; }
+  return cur;
+}
+function ajustesHtml(c,i){
+  const ed=(+c.ini>0)||(+c.dur>0)||(c.trans&&c.trans!=="corte")||(c.txt&&c.txt.trim());
+  const op=(v,t)=>`<option value="${v}" ${(c.trans||"corte")===v?"selected":""}>${t}</option>`;
+  return `<details class="aj" ${ed?"open":""}><summary>Ajustes do clipe${ed?' <span class="badge">editado</span>':""}</summary>
+    <div class="aj-grid">
+      <label>Início (s)<input type="number" min="0" max="3600" step="0.1" value="${+c.ini||0}" data-aj="ini" aria-label="Início do clipe da cena ${i+1}, em segundos"></label>
+      <label>Duração (0 = auto)<input type="number" min="0" max="30" step="0.5" value="${+c.dur||0}" data-aj="dur" aria-label="Duração da cena ${i+1}, em segundos"></label>
+      <label>Transição<select data-aj="trans" aria-label="Transição da cena ${i+1}">${op("corte","corte seco")}${op("fade","fade pelo preto")}${op("dissolver","dissolver")}</select></label>
+      <label class="aj-txt">Texto na tela<input type="text" maxlength="100" value="${esc(c.txt||"")}" data-aj="txt" aria-label="Texto na tela da cena ${i+1}"></label>
+    </div><p class="sub aj-info" data-info="${i}"></p></details>`;
+}
+function atualizaInfo(){
+  document.querySelectorAll("[data-info]").forEach(p=>{
+    const i=+p.dataset.info, c=S.cenas[i]; if(!c) return;
+    if(!clips[i]) p.textContent="Sem clipe anexado: os ajustes valem quando você anexar.";
+    else if(!clipDur[i]) p.textContent="Medindo o clipe…";
+    else { const ini=iniC(c); p.textContent = ini>=clipDur[i]-0.3 ? `O início passa do fim do clipe (${fmtS(clipDur[i])} s).` : `O clipe tem ${fmtS(clipDur[i])} s. A cena usa ${fmtS(durCena(i))} s, do segundo ${fmtS(ini)} ao ${fmtS(ini+durCena(i))}.`; }
+  });
+}
+function medeClipes(){
+  S.cenas.forEach((c,i)=>{
+    if(!clips[i]||clipDur[i]) return;
+    const v=document.createElement("video"); v.preload="metadata"; v.muted=true;
+    v.onloadedmetadata=()=>{ if(clips[i]&&isFinite(v.duration)&&v.duration>0){ clipDur[i]=v.duration; atualizaInfo(); stats(); } v.removeAttribute("src"); v.load(); };
+    v.src=clips[i];
+  });
+}
+const legenda = c => (c.txt&&c.txt.trim()) ? `<div class="legenda">${esc(c.txt.trim())}</div>` : "";
+// script do FFmpeg para quem usa só o navegador: início e duração de cada cena, clipes com ou sem áudio, cortes secos
+function scriptFFmpeg(){
+  const cs=S.cenas.map((c,i)=>`  @{n=${i+1};ss='${iniC(c)}';t='${durCena(i)}'}`).join(",\n");
+  return ["# Junta tomada1.mp4 ... tomada"+S.cenas.length+".mp4 em curta.mp4 (1080x1920, 24 fps). Rode na pasta dos clipes.",
+    "# Aplica início e duração de cada cena, com corte seco. Transições e texto na tela só na versão com servidor Go.",
+    "$cenas = @(", cs, ")",
+    "$vf = 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p'",
+    "$l = @()",
+    "foreach ($c in $cenas) {",
+    "  $in = \"tomada$($c.n).mp4\"; $out = \"n$($c.n).mp4\"",
+    "  $audio = ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 $in",
+    "  if ($audio) { ffmpeg -y -v error -ss $c.ss -i $in -t $c.t -vf $vf -af apad -shortest -ar 44100 -ac 2 -c:v libx264 -crf 18 -c:a aac $out }",
+    "  else { ffmpeg -y -v error -ss $c.ss -i $in -f lavfi -i 'anullsrc=r=44100:cl=stereo' -t $c.t -vf $vf -map 0:v:0 -map 1:a:0 -shortest -ar 44100 -ac 2 -c:v libx264 -crf 18 -c:a aac $out }",
+    "  $l += \"file '$out'\"",
+    "}",
+    "$l | Set-Content -Encoding ascii lista.txt",
+    "ffmpeg -y -v error -f concat -safe 0 -i lista.txt -c copy -movflags +faststart curta.mp4"].join("\n");
+}
+// ---- desfazer: guarda o estado anterior a cada edição (digitação seguida conta como uma só) ----
+const desf=[]; let base=null, ultimaMud=0, pend=null;
+function resetaHist(){ desf.length=0; base=null; pend=null; }
+function registra(){
+  const agora=JSON.stringify(S);
+  if(base===null){ base=agora; return; }
+  if(agora===base) return;
+  const folga=Date.now()-ultimaMud; ultimaMud=Date.now();
+  if(pend){ desf.push({s:base,...pend}); pend=null; }
+  else if(folga>1200) desf.push({s:base});
+  if(desf.length>60) desf.shift();
+  base=agora;
+}
+function renderAtual(){ if(cur==="roteiro") renderRoteiro(); else if(cur==="montagem") renderMontagem(); else renderPublicar(); stats(); }
+async function desfazer(){
+  if(movendo) return;
+  const e=desf.pop(); if(!e) return toast("Nada para desfazer");
+  movendo=true;
+  try{
+    await salvaPendente();
+    const ant=normaliza(JSON.parse(e.s));
+    if(e.inv) await aplicaOrdemClips(e.inv);
+    else if(e.ins!=null){ const n=ant.cenas.length, i=e.ins; await aplicaOrdemClips(Array.from({length:n},(_,pos)=>pos<i?pos:(pos===i?n-1:pos-1))); }
+    S=ant; base=JSON.stringify(S); pend=null;
+    await gravaAgora().catch(()=>toast("Não consegui salvar"));
+    renderAtual(); toast(e.ins!=null?"Cena de volta (o clipe apagado não volta)":"Desfeito");
+  }catch(err){ desf.push(e); toast("Não consegui desfazer: "+err.message); }
+  movendo=false;
+}
+
 function stats(){
   const n=S.cenas.length, g=S.cenas.filter(c=>c.status!=="pendente").length, a=S.cenas.filter(c=>c.status==="aprovado").length;
-  $("#projSub").textContent = S.nome + " · " + n + (n===1?" cena":" cenas") + " de 4 s · formato 9:16";
-  $("#stats").innerHTML = `<span class="pill">cenas <b>${n}</b></span><span class="pill">geradas <b>${g}/${n}</b></span><span class="pill">aprovadas <b>${a}/${n}</b></span><span class="pill">duração <b>~${n*4} s</b></span>`;
+  const tot=fmtS(durTotal());
+  $("#projSub").textContent = S.nome + " · " + n + (n===1?" cena":" cenas") + " · ~" + tot + " s · formato 9:16";
+  $("#stats").innerHTML = `<span class="pill">cenas <b>${n}</b></span><span class="pill">geradas <b>${g}/${n}</b></span><span class="pill">aprovadas <b>${a}/${n}</b></span><span class="pill">duração <b>~${tot} s</b></span>`;
 }
 
 function renderRoteiro(){
@@ -306,7 +416,9 @@ function renderRoteiro(){
   $("#neg").oninput = e=>{ S.negativo=e.target.value; save(); };
   $("#addScene").onclick = ()=>{ S.cenas.push({plano:"Novo plano",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}); save(); renderRoteiro(); stats(); };
   $("#copyAll").onclick = ()=> copy(S.cenas.map((c,i)=>`CENA ${i+1} — ${c.plano}\n${fullPrompt(i)}\nNEGATIVO: ${S.negativo}`).join("\n\n"));
+  if(base===null) base=JSON.stringify(S);
   const g = $("#cenas");
+  for(const k in clipDur) if(!clips[k]) delete clipDur[k];
   S.cenas.forEach((c,i)=>{
     const d = document.createElement("article"); d.className="panel scene"; d.dataset.i=i;
     const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>${c.capaImg?`<img class="capa-mini" src="${c.capaImg}" alt="Capa da cena ${i+1}" title="Capa definida">`:""}` : c.capaImg ? `<img src="${c.capaImg}" alt="Capa da cena ${i+1}"><span class="tag">capa</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
@@ -320,6 +432,7 @@ function renderRoteiro(){
         <span class="status s-${c.status}"><i class="dot"></i>${c.status}</span>
         <select data-st="${i}" aria-label="Status da cena ${i+1}" style="width:auto"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select>
       </div>
+      ${ajustesHtml(c,i)}
       <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button><label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>
     </div>`;
     g.appendChild(d);
@@ -329,14 +442,22 @@ function renderRoteiro(){
     if(d.i!=null) S.cenas[d.i].prompt=e.target.value;
     else if(d.pl!=null) S.cenas[d.pl].plano=e.target.value;
     else if(d.ac!=null) S.cenas[d.ac].acao=e.target.value;
+    else if(d.aj){
+      const i=+e.target.closest(".scene").dataset.i, c=S.cenas[i];
+      if(d.aj==="txt") c.txt=e.target.value;
+      else if(d.aj==="trans") c.trans=e.target.value;
+      else { let v=parseFloat(e.target.value); if(!(v>=0)) v=0; c[d.aj]=Math.min(v,d.aj==="dur"?30:3600); }
+      atualizaInfo(); stats();
+    }
     else return;
     save();
   };
   g.onchange = e=>{
+    if(e.target.dataset.aj==="dur"){ const c=S.cenas[+e.target.closest(".scene").dataset.i]; if(c.dur>0&&c.dur<0.5){ c.dur=0.5; e.target.value=0.5; atualizaInfo(); stats(); save(); } }
     if(e.target.dataset.st!=null){ S.cenas[e.target.dataset.st].status=e.target.value; save(); renderRoteiro(); stats(); }
     if(e.target.dataset.f!=null && e.target.files[0]){
       const i=+e.target.dataset.f, f=e.target.files[0];
-      const feito=()=>{ if(S.cenas[i].status==="pendente") S.cenas[i].status="gerado"; save(); renderRoteiro(); stats(); toast("Clipe anexado à cena "+(i+1)); };
+      const feito=()=>{ delete clipDur[i]; if(S.cenas[i].status==="pendente") S.cenas[i].status="gerado"; save(); renderRoteiro(); stats(); toast("Clipe anexado à cena "+(i+1)); };
       if(API){
         const fd=new FormData(); fd.append("clipe",f); toast("Enviando clipe…");
         api("api/clipes/"+(i+1),{method:"POST",body:fd}).then(()=>{ clips[i]="clipes/tomada"+(i+1)+".mp4?"+Date.now(); feito(); }).catch(err=>toast("Falha ao enviar: "+err.message));
@@ -353,6 +474,23 @@ function renderRoteiro(){
       excluiCena(+x.dataset.del);
     }
   };
+  medeClipes(); atualizaInfo();
+  // toque (e caneta): arrastar pela alça ⠿ e soltar sobre outra cena; o mouse usa o arrastar nativo do cartão
+  g.addEventListener("pointerdown",e=>{
+    const h=e.target.closest(".alca"); if(!h||e.pointerType==="mouse") return;
+    const card=h.closest(".scene"), origem=+card.dataset.i; e.preventDefault();
+    try{ h.setPointerCapture(e.pointerId); }catch(_){}
+    card.classList.add("arrastando");
+    const alvoEm=(x,y)=>{ const el=document.elementFromPoint(x,y); return el&&el.closest(".scene"); };
+    const limpa=()=>{ card.classList.remove("arrastando"); g.querySelectorAll(".alvo").forEach(x=>x.classList.remove("alvo")); };
+    const mov=ev=>{ if(ev.clientY<70) scrollBy(0,-14); else if(ev.clientY>innerHeight-70) scrollBy(0,14); g.querySelectorAll(".alvo").forEach(x=>x.classList.remove("alvo")); const c=alvoEm(ev.clientX,ev.clientY); if(c&&c!==card) c.classList.add("alvo"); };
+    const fim=ev=>{
+      h.removeEventListener("pointermove",mov); h.removeEventListener("pointerup",fim); h.removeEventListener("pointercancel",fim);
+      const c=alvoEm(ev.clientX,ev.clientY); limpa();
+      if(ev.type==="pointerup"&&c&&+c.dataset.i!==origem) moveCena(origem,+c.dataset.i);
+    };
+    h.addEventListener("pointermove",mov); h.addEventListener("pointerup",fim); h.addEventListener("pointercancel",fim);
+  });
   // arrastar e soltar: o cartão inteiro arrasta, menos a partir de campos e botões (para editar e selecionar texto)
   let de=-1;
   g.onpointerdown = e=>{ const c=e.target.closest(".scene"); if(c) c.draggable=!e.target.closest("textarea,input,select,button,label,option"); };
@@ -364,8 +502,17 @@ function renderRoteiro(){
 async function removeClipe(i){
   try{
     if(API) await api("api/clipes/"+(i+1),{method:"DELETE"});
-    delete clips[i]; roloQuadros=null; save(); renderRoteiro(); stats(); toast("Clipe da cena "+(i+1)+" removido");
+    delete clips[i]; delete clipDur[i]; roloQuadros=null; save(); renderRoteiro(); stats(); toast("Clipe da cena "+(i+1)+" removido");
   }catch(err){ toast("Não consegui remover: "+err.message); }
+}
+// reordena os clipes e o mapa em memória: ordem[novo] = velho (índices sem clipe seguem sem clipe)
+async function aplicaOrdemClips(ordem){
+  if(API){ await salvaPendente(); await api("api/clipes/ordem",{method:"POST",headers:JSONH,body:JSON.stringify({ordem:ordem.map(k=>k+1)})}); }
+  const novo={}, nd={};
+  ordem.forEach((velho,pos)=>{ if(clips[velho]) novo[pos]=API?"clipes/tomada"+(pos+1)+".mp4?"+Date.now():clips[velho]; if(clipDur[velho]) nd[pos]=clipDur[velho]; });
+  for(const k in clips) delete clips[k]; Object.assign(clips,novo);
+  for(const k in clipDur) delete clipDur[k]; Object.assign(clipDur,nd);
+  roloQuadros=null;
 }
 // exclui a cena i: no servidor a cena vai para o fim (os clipes seguintes sobem) e o clipe do fim é apagado
 async function excluiCena(i){
@@ -373,15 +520,11 @@ async function excluiCena(i){
   movendo=true;
   try{
     const ordem=S.cenas.map((_,k)=>k); ordem.splice(i,1); ordem.push(i);
-    if(API){
-      await salvaPendente();
-      await api("api/clipes/ordem",{method:"POST",headers:JSONH,body:JSON.stringify({ordem:ordem.map(k=>k+1)})});
-      await api("api/clipes/"+n,{method:"DELETE"});
-    }
-    const novo={}; ordem.slice(0,n-1).forEach((velho,pos)=>{ if(clips[velho]) novo[pos]=API?"clipes/tomada"+(pos+1)+".mp4?"+Date.now():clips[velho]; });
-    for(const k in clips) delete clips[k]; Object.assign(clips,novo);
-    S.cenas=ordem.slice(0,n-1).map(k=>S.cenas[k]); roloQuadros=null;
-    save(); renderRoteiro(); stats(); toast("Cena excluída");
+    await aplicaOrdemClips(ordem);
+    if(API) await api("api/clipes/"+n,{method:"DELETE"});
+    delete clips[n-1]; delete clipDur[n-1];
+    S.cenas=ordem.slice(0,n-1).map(k=>S.cenas[k]);
+    pend={ins:i}; save(); pend=null; renderRoteiro(); stats(); toast("Cena excluída. Desfazer traz a cena de volta, sem o clipe");
   }catch(err){ toast("Não consegui excluir: "+err.message); }
   movendo=false;
 }
@@ -392,21 +535,19 @@ async function moveCena(a,b){
   movendo=true;
   try{
     const ordem=S.cenas.map((_,i)=>i); ordem.splice(b,0,ordem.splice(a,1)[0]);   // ordem[nova] = antiga
-    if(API){ await salvaPendente(); await api("api/clipes/ordem",{method:"POST",headers:JSONH,body:JSON.stringify({ordem:ordem.map(i=>i+1)})}); }
-    const novoClips={}; ordem.forEach((velho,novo)=>{ if(clips[velho]) novoClips[novo]=API?"clipes/tomada"+(novo+1)+".mp4?"+Date.now():clips[velho]; });
-    for(const k in clips) delete clips[k]; Object.assign(clips,novoClips);
-    S.cenas=ordem.map(i=>S.cenas[i]); roloQuadros=null;
-    save(); renderRoteiro(); stats();
+    await aplicaOrdemClips(ordem);
+    const inv=[]; ordem.forEach((velho,novo)=>{ inv[velho]=novo; });
+    S.cenas=ordem.map(i=>S.cenas[i]);
+    pend={inv}; save(); pend=null; renderRoteiro(); stats();
     toast("Cena "+(a+1)+" movida para a posição "+(b+1)+(API&&final?". Monte o vídeo de novo para refletir a ordem.":""));
   }catch(err){ toast("Não consegui reordenar: "+err.message); }
   movendo=false;
 }
-
 let seqI = 0, final = 0;   // final = carimbo do último curta.mp4 montado pelo servidor
 function renderMontagem(){
   const el = $("#montagem");
   const ids = S.cenas.map((c,i)=>i).filter(i=>clips[i]);
-  const ps = ["# Junta tomada1.mp4 ... tomada"+S.cenas.length+".mp4 em curta.mp4 (1080x1920, 24 fps)","$l=@()","1.."+S.cenas.length+" | % { ffmpeg -y -i \"tomada$_.mp4\" -t 4 -vf \"scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p\" -c:v libx264 -crf 18 -c:a aac \"n$_.mp4\"; $l += \"file 'n$_.mp4'\" }","$l | Set-Content -Encoding ascii lista.txt","ffmpeg -y -f concat -safe 0 -i lista.txt -c copy curta.mp4"].join("\n");
+  const ps = scriptFFmpeg();
   el.innerHTML = `
   <div class="two">
     <div class="panel">
@@ -417,7 +558,7 @@ function renderMontagem(){
     </div>
     <div class="panel">
       <label>Montagem final</label>
-      <p class="sub" style="margin-top:6px">${API?"Junta os clipes na ordem das cenas (1080×1920, 24 fps, até 4 s cada), com as músicas de fundo.":"Salve os clipes como <code>tomada1.mp4</code>, <code>tomada2.mp4</code> e assim por diante e rode o script abaixo na mesma pasta. Ele iguala o formato, corta cada clipe em 4 s e junta tudo. Clipes sem áudio precisam da versão com servidor Go."}</p>
+      <p class="sub" style="margin-top:6px">${API?"Junta os clipes na ordem das cenas (1080×1920, 24 fps) com o início, a duração, a transição e o texto de cada cena (sem ajustes: até 4 s cada) e as músicas de fundo.":"Salve os clipes como <code>tomada1.mp4</code>, <code>tomada2.mp4</code> e assim por diante e rode o script abaixo no PowerShell, na mesma pasta. Ele iguala o formato, aplica o início e a duração de cada cena (clipes com ou sem áudio) e junta tudo com cortes secos. Transições e texto na tela só na versão com servidor Go."}</p>
       ${API ? `<div class="actions"><button class="btn small" id="montar">Montar vídeo final (curta.mp4)</button><span class="pill" id="montarSt">${final?'pronto':'ainda não montado'}</span></div>
       <div id="finalBox">${final?`<video src="curta.mp4?${final}" controls playsinline style="width:100%;max-height:360px;margin-top:10px;background:#000"></video>`:''}</div>` : ""}
       ${API?"":`<div class="actions"><button class="btn small" id="cpps">Copiar script do FFmpeg</button></div><pre>${esc(ps)}</pre>`}
@@ -425,10 +566,12 @@ function renderMontagem(){
   </div>
   ${painelMusica()}`;
   if(!API) $("#cpps").onclick = ()=>copy(ps);
-  ligaMusica();
+  ligaMusica(); medeClipes();
   if(API) $("#montar").onclick = async ()=>{
     const b=$("#montar"); b.disabled=true; $("#montarSt").textContent="montando…";
-    try{ await api("api/montar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cenas:S.cenas.map((c,i)=>i+1).filter(n=>clips[n-1]),segundos:4,
+    const lista=S.cenas.map((c,i)=>i).filter(i=>clips[i]);
+    try{ await api("api/montar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cenas:lista.map(i=>i+1),segundos:4,
+        ajustes:lista.map(i=>{ const c=S.cenas[i]; return {inicio:iniC(c),duracao:+c.dur||0,transicao:c.trans||"",texto:(c.txt||"").trim()}; }),
         volume_original:S.volOriginal,
         musicas:S.musicas.filter(t=>mus[t.id]).map(t=>({n:t.id,inicio:+t.inicio,volume:+t.volume,repetir:!!t.repetir}))})});
       final=Date.now(); renderMontagem(); toast("Vídeo final montado"); }
@@ -450,7 +593,7 @@ async function anexaMusica(id,f){
   return true;
 }
 function cmdMusica(){
-  const ts=S.musicas, dur=S.cenas.length*4; if(!ts.length) return "";
+  const ts=S.musicas, dur=+durTotal().toFixed(2); if(!ts.length) return "";
   const entradas=ts.map(t=>(t.repetir?"-stream_loop -1 ":"")+`-i "${t.nome}"`).join(" ");
   let f=`[0:a]volume=${(S.volOriginal/100).toFixed(2)}[a0];`, rot="[a0]";
   ts.forEach((t,i)=>{ const ms=Math.round(t.inicio*1000); f+=`[${i+1}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${(t.volume/100).toFixed(2)},afade=t=in:d=1,adelay=${ms}|${ms}[m${i}];`; rot+=`[m${i}]`; });
@@ -503,10 +646,11 @@ function iniciaPrevia(){
     if(previa!==st) return;
     if(k>=ids.length) return paraPrevia();
     const pl=$("#pl"), i=ids[k++];
-    pl.innerHTML=`<video src="${clips[i]}" playsinline autoplay controls></video>`;
+    const c=S.cenas[i], ini=iniC(c), fimT=ini+durCena(i);
+    pl.innerHTML=`<video src="${clips[i]}#t=${ini||0.1}" playsinline autoplay controls></video>`+legenda(c);
     const v=$("video",pl); v.volume=Math.min(1,Math.max(0,S.volOriginal/100));
     let fim=false; const passa=()=>{ if(!fim){ fim=true; proximo(); } };
-    v.onended=passa; v.ontimeupdate=()=>{ if(v.currentTime>=4) passa(); };
+    v.onended=passa; v.ontimeupdate=()=>{ if(v.currentTime>=fimT-0.03) passa(); };
     for(const s of document.querySelectorAll("#seq span")) s.classList.toggle("on",+s.dataset.n===i);
   };
   faixas.forEach(t=>{
@@ -680,7 +824,7 @@ async function abrirRolo(){
 const vazioPost=()=>({titulo:"",texto:"",quando:"",ia:false,dir:false,leg:false});
 const vazio=nome=>({nome,sub:"projeto novo",estilo:"",negativo:"",cenas:[{plano:"Plano 1",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}],
   posts:{yt:vazioPost(),tt:vazioPost(),ig:vazioPost()},musicas:[],volOriginal:100});
-function limpaMidia(){ for(const k in clips) delete clips[k]; for(const k in mus) delete mus[k]; final=0; roloQuadros=null; }
+function limpaMidia(){ resetaHist(); for(const k in clipDur) delete clipDur[k]; for(const k in clips) delete clips[k]; for(const k in mus) delete mus[k]; final=0; roloQuadros=null; }
 async function carregarServidor(){
   const d=await api("api/projeto"); const vazioNoServidor=!(d&&d.cenas); S=normaliza(vazioNoServidor?clone(DEFAULT):d);
   limpaMidia();
@@ -806,9 +950,11 @@ function abrirAjuda(){
   <dl>
     <dt>Bloco de estilo</dt><dd>Texto fixo que vai no início de todo prompt, para manter o mesmo visual e os mesmos personagens.</dd>
     <dt>Prompt negativo</dt><dd>O que o gerador deve evitar.</dd>
-    <dt>+ Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
+    <dt>Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
     <dt>Reordenar cenas</dt><dd>Arraste uma cena (pela alça <b>⠿</b>, pela imagem ou pelo título) e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status, o clipe e a capa acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
+    <dt>Ajustes do clipe</dt><dd>Em cada cena: <b>Início</b> (quantos segundos cortar do começo do clipe), <b>Duração</b> (0 = automática: até 4 s ou o que o clipe tiver), <b>Transição</b> (corte seco, fade pelo preto ou dissolver com a cena anterior, 0,5 s) e <b>Texto na tela</b> (legenda fixa durante a cena, até 100 caracteres). A linha abaixo dos campos mostra quanto do clipe será usado. Tudo isso vale na montagem e nas prévias; o texto na tela e as transições só entram no vídeo final com o servidor Go.</dd>
+    <dt>Desfazer</dt><dd>O botão <b>Desfazer</b> do topo (ou Ctrl+Z fora de um campo de texto) volta a última edição: textos, status, música, reordenação e exclusão de cena. Um clipe apagado não volta; anexe de novo.</dd>
     <dt>Plano e ação</dt><dd>Os dois textos do alto de cada cena são campos: clique e edite.</dd>
     <dt>Remover clipe, Excluir cena</dt><dd><b>Remover clipe</b> apaga só o vídeo anexado. <b>Excluir cena</b> apaga a cena e o clipe dela (pede um segundo clique) e as cenas seguintes sobem.</dd>
     <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
@@ -817,9 +963,9 @@ function abrirAjuda(){
   <dl>
     <dt>Tocar sequência</dt><dd>Reproduz os clipes anexados, na ordem das cenas. Clique no número de uma cena para pular direto para ela.</dd>
     <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b> ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Exportar capa</b> baixa o quadro selecionado como JPG em resolução cheia e o usa como capa da cena (aparece no cartão da cena). <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
-    <dt>Montar vídeo final</dt><dd>Só na versão com servidor Go. Iguala o formato (1080×1920, 24 fps), corta cada clipe em 4 s, junta tudo, mistura as músicas e gera o <code>curta.mp4</code>.</dd>
+    <dt>Montar vídeo final</dt><dd>Só na versão com servidor Go. Iguala o formato (1080×1920, 24 fps), aplica o início, a duração, a transição e o texto de cada cena (padrão: até 4 s), junta tudo, mistura as músicas e gera o <code>curta.mp4</code>.</dd>
     <dt>Copiar script do FFmpeg</dt><dd>Só na versão sem servidor: copia os comandos que fazem essa montagem no seu computador.</dd>
-    <dt>Ouvir prévia com música</dt><dd>Toca os clipes em sequência (4 s cada) com as músicas entrando nos segundos definidos e o volume do áudio original. Serve para conferir antes de montar; o resultado final pode diferir um pouco (fade e limitador).</dd>
+    <dt>Ouvir prévia com música</dt><dd>Toca os clipes em sequência (com o início e a duração de cada cena) com as músicas entrando nos segundos definidos e o volume do áudio original. Serve para conferir antes de montar; o resultado final pode diferir um pouco (fade e limitador).</dd>
     <dt>Música de fundo</dt><dd><b>Adicionar música</b> aceita vários arquivos (até 10). Em cada faixa: <b>Início</b> (segundo em que começa), <b>Volume</b>, <b>Repetir</b> (toca em loop até o fim), <b>Trocar</b> (outro arquivo no lugar) e <b>Remover</b>. O volume do áudio original dos clipes tem controle próprio.</dd>
   </dl>
   <h3>3 · Publicar</h3>
@@ -835,12 +981,18 @@ function abrirAjuda(){
     <dt>Com servidor Go</dt><dd>Tudo fica na pasta <code>data/projetos/</code>, um subdiretório por projeto.</dd>
   </dl>`);
 }
-addEventListener("keydown",e=>{ if(e.key==="Escape"){ fecharRolo(); fecharModal(); } });
+addEventListener("keydown",e=>{
+  if(e.key==="Escape"){ fecharRolo(); fecharModal(); }
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==="z"&&!e.target.closest("input,textarea,select,[contenteditable]")){ e.preventDefault(); desfazer(); }
+});
 
 function tocar(ids,pause){
   const pl=$("#pl"); const i=ids[seqI]; if(i==null) return;
-  pl.innerHTML=`<video src="${clips[i]}#t=0.1" playsinline ${pause?'':'autoplay'} controls></video>`;
-  const v=$("video",pl); v.onended=()=>{ seqI++; if(seqI<ids.length) tocar(ids); };
+  const c=S.cenas[i], ini=iniC(c), fimT=ini+durCena(i);
+  pl.innerHTML=`<video src="${clips[i]}#t=${ini||0.1}" playsinline ${pause?"":"autoplay"} controls></video>`+legenda(c);
+  const v=$("video",pl); let seguiu=false;
+  const segue=()=>{ if(seguiu) return; seguiu=true; seqI++; if(seqI<ids.length) tocar(ids); };
+  v.onended=segue; v.ontimeupdate=()=>{ if(v.currentTime>=fimT-0.03) segue(); };
   for(const s of document.querySelectorAll("#seq span")) s.classList.toggle("on", +s.dataset.n===i);
 }
 
@@ -859,6 +1011,7 @@ function renderPublicar(){
       <label class="check"><input type="checkbox" data-f="dir" ${p.dir?'checked':''}> Tenho direitos sobre imagem, texto e música</label>
       <label class="check"><input type="checkbox" data-f="leg" ${p.leg?'checked':''}> Revisei legenda e hashtags</label>
       <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${k==='yt'&&!API?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
+      ${k!=='yt'?'<p class="sub" style="margin:0;font-size:13px">O estúdio ainda não envia para este serviço: copie o título e a legenda e publique pelo próprio aplicativo.</p>':""}
       ${k==='yt'&&API?`<div class="ytenvio" id="ytbox"><h4>Enviar ao YouTube</h4><p class="sub" id="ytst" style="margin:0 0 10px">Verificando…</p><div class="actions" id="ytact"></div><pre id="ytout" hidden></pre></div>`:""}
     </article>`;
   }).join("") + `</div>
@@ -902,7 +1055,7 @@ async function init(){
     if(r.ok && (r.headers.get("content-type")||"").includes("json")){ API=true; await carregarServidor(); }
   }catch(e){ API=false; }
   if(!API) carregaLocal();
-  $("#btnHist").onclick=abrirHistorico; $("#btnAjuda").onclick=abrirAjuda;
+  $("#btnHist").onclick=abrirHistorico; $("#btnAjuda").onclick=abrirAjuda; $("#btnDesfazer").onclick=desfazer;
   renderRoteiro(); stats();
   const start=(location.hash.slice(1)||"roteiro"); tab(["roteiro","montagem","publicar"].includes(start)?start:"roteiro");
 }

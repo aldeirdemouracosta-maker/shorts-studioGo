@@ -45,7 +45,11 @@ Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, cor
 
 **Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar quadros e incluir imagens de uma pasta. A mudança vale para o rolo, não altera os clipes nem a montagem. **Exportar capa** baixa o quadro selecionado como JPG em resolução cheia e o grava como capa da cena (uma versão menor fica no projeto).
 
-**Cenas:** o plano e a ação são editáveis, dá para remover o clipe, excluir a cena e reordenar. O vídeo montado usa a duração real de cada clipe, até 4 s.
+**Cenas:** o plano e a ação são editáveis, dá para remover o clipe, excluir a cena e reordenar (arrastando com o mouse, pela alça ⠿ com o dedo, ou com as setas). **Desfazer** (botão ou Ctrl+Z) volta a última edição, inclusive reordenar e excluir cena; um clipe apagado não volta.
+
+**Ajustes do clipe**, por cena: início (corte do começo), duração (padrão: até 4 s ou o que o clipe tiver, no máximo 30 s), transição (corte seco, fade pelo preto ou dissolver de 0,5 s com a cena anterior) e texto na tela (até 100 caracteres, com acentos). A montagem usa a duração real de cada trecho; áudio e vídeo terminam juntos.
+
+O texto na tela precisa de uma fonte TrueType: o app procura Arial, DejaVu ou Liberation no sistema. Se não achar, defina `ESTUDIO_FONTE` com o caminho de um arquivo `.ttf`.
 
 ### Sem servidor: script do YouTube
 

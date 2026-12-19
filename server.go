@@ -340,6 +340,7 @@ type montarReq struct {
 	Segundos       int      `json:"segundos"`
 	Musicas        []Musica `json:"musicas"`
 	VolumeOriginal *int     `json:"volume_original"`
+	Ajustes        []Ajuste `json:"ajustes"`
 }
 
 // ---- músicas de fundo ----
@@ -461,7 +462,7 @@ func (s *Server) montar(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.montando.Unlock()
 	mix := Mix{Musicas: req.Musicas, VolOriginal: req.VolumeOriginal}
-	if err := Montar(r.Context(), s.dir(), req.Cenas, req.Segundos, 1080, 1920, mix); err != nil {
+	if err := Montar(r.Context(), s.dir(), req.Cenas, req.Segundos, 1080, 1920, mix, req.Ajustes...); err != nil {
 		erroJSON(w, http.StatusBadRequest, err.Error())
 		return
 	}

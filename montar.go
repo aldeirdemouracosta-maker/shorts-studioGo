@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +14,10 @@ import (
 	"time"
 )
 
-// Montar normaliza cada clipe (tamanho, 24 fps, áudio AAC), corta em `segundos` e junta
-// tudo em <dataDir>/curta.mp4. Clipes sem áudio ganham trilha silenciosa para o concat não quebrar.
-func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura, altura int, mix Mix) error {
+// Montar normaliza cada clipe (tamanho, 24 fps, áudio AAC), corta em `segundos` (ou na duração pedida em
+// cada Ajuste) e junta tudo em <dataDir>/curta.mp4. Clipes sem áudio ganham trilha silenciosa para o
+// concat não quebrar. `aj` é opcional: vazio ou com uma entrada por cena, na mesma ordem de `cenas`.
+func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura, altura int, mix Mix, aj ...Ajuste) error {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return errors.New("FFmpeg não encontrado no PATH")
 	}
@@ -28,8 +30,14 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 	if segundos < 1 || segundos > 30 {
 		return errors.New("segundos deve estar entre 1 e 30")
 	}
+	if len(aj) == 0 {
+		aj = make([]Ajuste, len(cenas))
+	} else if len(aj) != len(cenas) {
+		return errors.New("os ajustes não correspondem às cenas")
+	}
 	visto := map[int]bool{}
-	for _, n := range cenas {
+	precisaFonte := false
+	for i, n := range cenas {
 		if n < 1 || n > 99 || visto[n] {
 			return fmt.Errorf("cena inválida ou repetida: %d", n)
 		}
@@ -37,17 +45,44 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		if _, err := os.Stat(filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))); err != nil {
 			return fmt.Errorf("a cena %d não tem clipe", n)
 		}
+		if err := validaAjuste(n, aj[i]); err != nil {
+			return err
+		}
+		aj[i].Texto = strings.TrimSpace(aj[i].Texto)
+		if aj[i].Texto != "" {
+			precisaFonte = true
+		}
+	}
+	fonte := ""
+	if precisaFonte {
+		if fonte = acharFonte(); fonte == "" {
+			return errors.New("não achei uma fonte TrueType para o texto na tela; defina ESTUDIO_FONTE com o caminho de um arquivo .ttf")
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
-	// duração real de cada cena: clipes mais curtos que `segundos` não são esticados
+	// trecho de cada cena: começa em `ini`, dura `durs[i]` (nunca mais que o clipe tem)
+	inis := make([]float64, len(cenas))
 	durs := make([]float64, len(cenas))
-	total := 0.0
 	for i, n := range cenas {
-		durs[i] = duracaoClipe(ctx, filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n)), float64(segundos))
-		total += durs[i]
+		real := duracaoReal(ctx, filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n)))
+		ini, quer := aj[i].Inicio, float64(segundos)
+		if aj[i].Duracao > 0 {
+			quer = aj[i].Duracao
+		}
+		if real > 0 {
+			if ini > real-0.3 {
+				return fmt.Errorf("cena %d: o início (%.1f s) passa do fim do clipe (%.1f s)", n, ini, real)
+			}
+			quer = math.Min(quer, real-ini)
+		}
+		inis[i], durs[i] = ini, math.Round(quer*1000)/1000
+	}
+	ts, total, comMistura := emendas(durs, aj)
+	if len(cenas) < 2 {
+		comMistura = false
 	}
 	if err := validaMix(dataDir, total, mix); err != nil {
 		return err
@@ -59,39 +94,80 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		return err
 	}
 	defer os.RemoveAll(trab)
+	if fonte != "" {
+		if err := copiaArquivo(fonte, filepath.Join(trab, "fonte.ttf")); err != nil {
+			return fmt.Errorf("não consegui usar a fonte: %w", err)
+		}
+	}
 
-	filtro := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p",
+	base := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24",
 		largura, altura, largura, altura)
 	var lista strings.Builder
+	var entradas []string
 	for i, n := range cenas {
 		in := filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))
 		saida := fmt.Sprintf("n%03d.mp4", i)
-		dur := fmt.Sprintf("%.3f", durs[i])
-		args := []string{"-y", "-v", "error", "-i", in}
+		d := durs[i]
+		filtro := base
+		if aj[i].Texto != "" {
+			arq := fmt.Sprintf("t%03d.txt", i)
+			if err := os.WriteFile(filepath.Join(trab, arq), []byte(quebraTexto(aj[i].Texto, 24)), 0o644); err != nil {
+				return err
+			}
+			tam := largura / 18
+			filtro += fmt.Sprintf(",drawtext=fontfile=fonte.ttf:textfile=%s:fontsize=%d:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=%d:line_spacing=%d:x=(w-text_w)/2:y=h*0.72",
+				arq, tam, tam/3, tam/8)
+		}
+		fade := math.Min(0.4, d/3)
+		if aj[i].Transicao == "fade" {
+			filtro += fmt.Sprintf(",fade=t=in:st=0:d=%.2f,fade=t=out:st=%.3f:d=%.2f", fade, d-fade, fade)
+		}
+		filtro += ",format=yuv420p"
+		dur := fmt.Sprintf("%.3f", d)
+		args := []string{"-y", "-v", "error"}
+		if inis[i] > 0 {
+			args = append(args, "-ss", fmt.Sprintf("%.3f", inis[i]))
+		}
+		args = append(args, "-i", in)
 		if temAudio(ctx, in) {
-			args = append(args, "-t", dur, "-vf", filtro, "-map", "0:v:0", "-map", "0:a:0",
-				"-af", "apad", "-ar", "44100", "-ac", "2")
+			af := "apad"
+			if aj[i].Transicao == "fade" {
+				af = fmt.Sprintf("afade=t=in:d=%.2f,afade=t=out:st=%.3f:d=%.2f,apad", fade, d-fade, fade)
+			}
+			args = append(args, "-t", dur, "-vf", filtro, "-map", "0:v:0", "-map", "0:a:0", "-af", af, "-ar", "44100", "-ac", "2")
 		} else {
 			args = append(args, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", dur, "-vf", filtro,
 				"-map", "0:v:0", "-map", "1:a:0", "-ar", "44100", "-ac", "2")
 		}
 		args = append(args, "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-c:a", "aac", "-t", dur,
 			filepath.Join(trab, saida))
-		if err := rodaFFmpeg(ctx, args...); err != nil {
+		if err := rodaFFmpegEm(ctx, trab, args...); err != nil {
 			return fmt.Errorf("falha ao preparar a cena %d: %w", n, err)
 		}
 		fmt.Fprintf(&lista, "file '%s'\n", saida)
+		entradas = append(entradas, "-i", filepath.Join(trab, saida))
 	}
 
-	listaPath := filepath.Join(trab, "lista.txt")
-	if err := os.WriteFile(listaPath, []byte(lista.String()), 0o644); err != nil {
-		return err
-	}
 	tmp := filepath.Join(dataDir, "curta.tmp.mp4")
-	if err := rodaFFmpeg(ctx, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listaPath,
-		"-c", "copy", "-movflags", "+faststart", tmp); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("falha ao juntar os clipes: %w", err)
+	if comMistura {
+		args := append([]string{"-y", "-v", "error"}, entradas...)
+		fc := filtroEmendas(durs, ts)
+		args = append(args, "-filter_complex", fc, "-map", fmt.Sprintf("[v%d]", len(cenas)-1), "-map", fmt.Sprintf("[a%d]", len(cenas)-1),
+			"-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", tmp)
+		if err := rodaFFmpegEm(ctx, trab, args...); err != nil {
+			os.Remove(tmp)
+			return fmt.Errorf("falha ao misturar as cenas: %w", err)
+		}
+	} else {
+		listaPath := filepath.Join(trab, "lista.txt")
+		if err := os.WriteFile(listaPath, []byte(lista.String()), 0o644); err != nil {
+			return err
+		}
+		if err := rodaFFmpeg(ctx, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listaPath,
+			"-c", "copy", "-movflags", "+faststart", tmp); err != nil {
+			os.Remove(tmp)
+			return fmt.Errorf("falha ao juntar os clipes: %w", err)
+		}
 	}
 	if len(mix.Musicas) > 0 {
 		misturado, err := misturaMusicas(ctx, dataDir, tmp, total, mix)
@@ -213,8 +289,26 @@ func temAudio(ctx context.Context, arquivo string) bool {
 	return err == nil && len(bytes.TrimSpace(out)) > 0
 }
 
-func rodaFFmpeg(ctx context.Context, args ...string) error {
+// duracaoReal devolve a duração do arquivo em segundos, ou 0 se o ffprobe não souber.
+func duracaoReal(ctx context.Context, arquivo string) float64 {
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration",
+		"-of", "csv=p=0", arquivo).Output()
+	if err != nil {
+		return 0
+	}
+	d, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || d < 0.1 {
+		return 0
+	}
+	return d
+}
+
+func rodaFFmpeg(ctx context.Context, args ...string) error { return rodaFFmpegEm(ctx, "", args...) }
+
+// rodaFFmpegEm roda o FFmpeg dentro de `dir` (caminhos relativos nos filtros, como a fonte do texto).
+func rodaFFmpegEm(ctx context.Context, dir string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
