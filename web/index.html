@@ -50,7 +50,7 @@ textarea{resize:vertical;min-height:84px}
 .s-gerado .dot{background:var(--amber)} .s-aprovado .dot{background:var(--ok)}
 .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
-@media (max-width:760px){.two{grid-template-columns:1fr}.scene{grid-template-columns:84px minmax(0,1fr)}}
+@media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.scene{grid-template-columns:84px minmax(0,1fr)}}
 .player{aspect-ratio:9/16;max-height:560px;margin:0 auto;background:#000;border-radius:8px;overflow:hidden;display:grid;place-items:center;color:var(--mute)}
 .player video{width:100%;height:100%;object-fit:contain}
 .seq{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap}
@@ -106,6 +106,10 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .mover{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .alca{cursor:grab;user-select:none;padding:2px 6px;color:var(--mute);font-size:18px;line-height:1}
 .scene{cursor:grab}
+.tit{margin:0;display:flex;gap:6px;align-items:center;min-width:0;flex:1}
+.scene .inl{background:transparent;border:1px solid transparent;border-radius:4px;padding:2px 4px;min-width:0;width:100%;font:inherit;color:inherit;cursor:text}
+.scene .inl:hover,.scene .inl:focus{border-color:var(--line);outline:none}
+.scene input.meta{display:block;color:var(--mute);font-size:13px;margin:2px 0 8px}
 .scene textarea{cursor:text}
 .scene select,.scene button,.scene label{cursor:pointer}
 .em-arrasto textarea,.em-arrasto select,.em-arrasto input,.em-arrasto button,.em-arrasto label{pointer-events:none}   /* campos não aceitam "soltar": deixa o cartão receber */
@@ -201,7 +205,15 @@ function save(){
 async function salvaPendente(){ if(saveT){ clearTimeout(saveT); saveT=null; await gravaAgora().catch(()=>{}); } }
 async function api(path,opts){ const r=await fetch(path,opts); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.erro||("erro "+r.status)); return j; }
 function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("on"),1800); }
-async function copy(txt){ try{ await navigator.clipboard.writeText(txt); toast("Copiado"); }catch(e){ toast("Seu navegador bloqueou a cópia. Selecione o texto e copie."); } }
+async function copy(txt){
+  try{ await navigator.clipboard.writeText(txt); return toast("Copiado"); }catch(e){}
+  try{   // alternativa para páginas sem permissão da área de transferência
+    const a=document.createElement("textarea"); a.value=txt; a.setAttribute("readonly",""); a.style.cssText="position:fixed;left:-9999px;top:0";
+    document.body.appendChild(a); a.select(); const ok=document.execCommand("copy"); a.remove();
+    if(ok) return toast("Copiado");
+  }catch(e){}
+  toast("Seu navegador bloqueou a cópia. Selecione o texto e copie.");
+}
 const fullPrompt = i => S.estilo + " " + S.cenas[i].prompt;
 
 let cur = "roteiro";
@@ -217,7 +229,7 @@ document.querySelector("nav").addEventListener("click",e=>{ const b=e.target.clo
 
 function stats(){
   const n=S.cenas.length, g=S.cenas.filter(c=>c.status!=="pendente").length, a=S.cenas.filter(c=>c.status==="aprovado").length;
-  $("#projSub").textContent = S.nome + " · " + S.sub;
+  $("#projSub").textContent = S.nome + " · " + n + (n===1?" cena":" cenas") + " de 4 s · formato 9:16";
   $("#stats").innerHTML = `<span class="pill">cenas <b>${n}</b></span><span class="pill">geradas <b>${g}/${n}</b></span><span class="pill">aprovadas <b>${a}/${n}</b></span><span class="pill">duração <b>~${n*4} s</b></span>`;
 }
 
@@ -240,19 +252,26 @@ function renderRoteiro(){
     const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>${c.capaImg?`<img class="capa-mini" src="${c.capaImg}" alt="Capa da cena ${i+1}" title="Capa definida">`:""}` : c.capaImg ? `<img src="${c.capaImg}" alt="Capa da cena ${i+1}"><span class="tag">capa</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
     d.innerHTML = `<div class="thumb">${media}</div>
     <div>
-      <div class="row" style="justify-content:space-between;gap:6px"><h3 style="margin:0">Cena ${i+1} · ${esc(c.plano)}</h3>
+      <div class="row" style="justify-content:space-between;gap:6px"><h3 class="tit">Cena ${i+1} · <input class="inl" data-pl="${i}" value="${esc(c.plano)}" aria-label="Plano da cena ${i+1}" maxlength="80"></h3>
         <span class="mover"><button class="btn ghost small mini" data-mv="${i}" data-d="-1" aria-label="Subir a cena ${i+1}" ${i===0?"disabled":""}>↑</button><button class="btn ghost small mini" data-mv="${i}" data-d="1" aria-label="Descer a cena ${i+1}" ${i===S.cenas.length-1?"disabled":""}>↓</button><span class="alca" title="Arraste para reordenar" aria-hidden="true">⠿</span></span></div>
-      <p class="meta">${esc(c.acao)}</p>
+      <input class="inl meta" data-ac="${i}" value="${esc(c.acao)}" aria-label="Ação da cena ${i+1}" maxlength="200">
       <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
       <div class="row" style="margin-top:8px;justify-content:space-between">
         <span class="status s-${c.status}"><i class="dot"></i>${c.status}</span>
         <select data-st="${i}" aria-label="Status da cena ${i+1}" style="width:auto"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select>
       </div>
-      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button><label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label></div>
+      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button><label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>
     </div>`;
     g.appendChild(d);
   });
-  g.oninput = e=>{ const i=e.target.dataset.i; if(i!=null){ S.cenas[i].prompt=e.target.value; save(); } };
+  g.oninput = e=>{
+    const d=e.target.dataset;
+    if(d.i!=null) S.cenas[d.i].prompt=e.target.value;
+    else if(d.pl!=null) S.cenas[d.pl].plano=e.target.value;
+    else if(d.ac!=null) S.cenas[d.ac].acao=e.target.value;
+    else return;
+    save();
+  };
   g.onchange = e=>{
     if(e.target.dataset.st!=null){ S.cenas[e.target.dataset.st].status=e.target.value; save(); renderRoteiro(); stats(); }
     if(e.target.dataset.f!=null && e.target.files[0]){
@@ -266,7 +285,13 @@ function renderRoteiro(){
   };
   g.onclick = e=>{
     const b=e.target.closest("[data-cp]"); if(b) return copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo);
-    const m=e.target.closest("[data-mv]"); if(m) moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
+    const m=e.target.closest("[data-mv]"); if(m) return moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
+    const r=e.target.closest("[data-rmclip]"); if(r) return removeClipe(+r.dataset.rmclip);
+    const x=e.target.closest("[data-del]");
+    if(x){   // duas etapas: o primeiro clique arma, o segundo exclui
+      if(x.dataset.armado!=="1"){ x.dataset.armado="1"; x.textContent="Confirmar exclusão"; setTimeout(()=>{ if(x.isConnected){ x.dataset.armado=""; x.textContent="Excluir cena"; } },4000); return; }
+      excluiCena(+x.dataset.del);
+    }
   };
   // arrastar e soltar: o cartão inteiro arrasta, menos a partir de campos e botões (para editar e selecionar texto)
   let de=-1;
@@ -275,6 +300,30 @@ function renderRoteiro(){
   g.ondragend = ()=>{ de=-1; g.classList.remove("em-arrasto"); g.querySelectorAll(".scene").forEach(c=>{ c.draggable=false; c.classList.remove("arrastando","alvo"); }); };
   g.ondragover = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); g.querySelectorAll(".alvo").forEach(x=>x.classList.remove("alvo")); if(c&&+c.dataset.i!==de) c.classList.add("alvo"); };
   g.ondrop = e=>{ if(de<0) return; e.preventDefault(); const c=e.target.closest(".scene"); const para=c?+c.dataset.i:-1, origem=de; de=-1; if(para>=0&&para!==origem) moveCena(origem,para); };
+}
+async function removeClipe(i){
+  try{
+    if(API) await api("api/clipes/"+(i+1),{method:"DELETE"});
+    delete clips[i]; roloQuadros=null; save(); renderRoteiro(); stats(); toast("Clipe da cena "+(i+1)+" removido");
+  }catch(err){ toast("Não consegui remover: "+err.message); }
+}
+// exclui a cena i: no servidor a cena vai para o fim (os clipes seguintes sobem) e o clipe do fim é apagado
+async function excluiCena(i){
+  const n=S.cenas.length; if(n<2||movendo) return;
+  movendo=true;
+  try{
+    const ordem=S.cenas.map((_,k)=>k); ordem.splice(i,1); ordem.push(i);
+    if(API){
+      await salvaPendente();
+      await api("api/clipes/ordem",{method:"POST",headers:JSONH,body:JSON.stringify({ordem:ordem.map(k=>k+1)})});
+      await api("api/clipes/"+n,{method:"DELETE"});
+    }
+    const novo={}; ordem.slice(0,n-1).forEach((velho,pos)=>{ if(clips[velho]) novo[pos]=API?"clipes/tomada"+(pos+1)+".mp4?"+Date.now():clips[velho]; });
+    for(const k in clips) delete clips[k]; Object.assign(clips,novo);
+    S.cenas=ordem.slice(0,n-1).map(k=>S.cenas[k]); roloQuadros=null;
+    save(); renderRoteiro(); stats(); toast("Cena excluída");
+  }catch(err){ toast("Não consegui excluir: "+err.message); }
+  movendo=false;
 }
 // move a cena de a para b (o clipe, o status e o prompt acompanham a cena)
 let movendo=false;
@@ -307,20 +356,15 @@ function renderMontagem(){
       <div class="row"><button class="btn small" id="play">Tocar sequência</button><button class="btn ghost small" id="roloBtn">Ver quadros</button><span class="pill">com clipe <b>${ids.length}/${S.cenas.length}</b></span></div>
     </div>
     <div class="panel">
-      <label>Biblioteca (vídeos já gerados)</label>
-      <div class="lib">
-        <figure><img src="${COVERS.e5}" alt="Elias dormindo"><figcaption>Elias · 10 s · 9:16</figcaption></figure>
-        <figure><img src="${COVERS.e6}" alt="Elias desperto"><figcaption>Elias 2 · 10 s · 9:16</figcaption></figure>
-      </div>
-      <p class="sub" style="margin-top:14px">Quando todos os clipes estiverem prontos, salve-os como <code>tomada1.mp4</code>, <code>tomada2.mp4</code> e assim por diante, e rode o script abaixo na mesma pasta. Ele iguala o formato, corta cada clipe em 4 s e junta tudo.</p>
+      <label>Montagem final</label>
+      <p class="sub" style="margin-top:6px">${API?"Junta os clipes na ordem das cenas (1080×1920, 24 fps, até 4 s cada), com as músicas de fundo.":"Salve os clipes como <code>tomada1.mp4</code>, <code>tomada2.mp4</code> e assim por diante e rode o script abaixo na mesma pasta. Ele iguala o formato, corta cada clipe em 4 s e junta tudo. Clipes sem áudio precisam da versão com servidor Go."}</p>
       ${API ? `<div class="actions"><button class="btn small" id="montar">Montar vídeo final (curta.mp4)</button><span class="pill" id="montarSt">${final?'pronto':'ainda não montado'}</span></div>
       <div id="finalBox">${final?`<video src="curta.mp4?${final}" controls playsinline style="width:100%;max-height:360px;margin-top:10px;background:#000"></video>`:''}</div>` : ""}
-      <div class="actions"><button class="btn ${API?'ghost ':''}small" id="cpps">Copiar script do FFmpeg</button></div>
-      <pre>${esc(ps)}</pre>
+      ${API?"":`<div class="actions"><button class="btn small" id="cpps">Copiar script do FFmpeg</button></div><pre>${esc(ps)}</pre>`}
     </div>
   </div>
   ${painelMusica()}`;
-  $("#cpps").onclick = ()=>copy(ps);
+  if(!API) $("#cpps").onclick = ()=>copy(ps);
   ligaMusica();
   if(API) $("#montar").onclick = async ()=>{
     const b=$("#montar"); b.disabled=true; $("#montarSt").textContent="montando…";
@@ -331,6 +375,7 @@ function renderMontagem(){
     catch(err){ $("#montarSt").textContent="falhou"; toast(err.message); b.disabled=false; }
   };
   $("#roloBtn").onclick = abrirRolo;
+  $("#seq").onclick = e=>{ const s=e.target.closest("span[data-n]"); if(!s) return; const k=ids.indexOf(+s.dataset.n); if(k<0) return toast("A cena "+(+s.dataset.n+1)+" ainda não tem clipe"); seqI=k; tocar(ids); };
   $("#play").onclick = ()=>{ if(!ids.length) return toast("Nenhum clipe anexado ainda"); seqI=0; tocar(ids); };
   if(ids.length) tocar(ids,true);
 }
@@ -577,10 +622,11 @@ const vazio=nome=>({nome,sub:"projeto novo",estilo:"",negativo:"",cenas:[{plano:
   posts:{yt:vazioPost(),tt:vazioPost(),ig:vazioPost()},musicas:[],volOriginal:100});
 function limpaMidia(){ for(const k in clips) delete clips[k]; for(const k in mus) delete mus[k]; final=0; roloQuadros=null; }
 async function carregarServidor(){
-  const d=await api("api/projeto"); S=normaliza(d&&d.cenas?d:clone(DEFAULT));
+  const d=await api("api/projeto"); const vazioNoServidor=!(d&&d.cenas); S=normaliza(vazioNoServidor?clone(DEFAULT):d);
   limpaMidia();
   const l=await api("api/clipes"); (l.clipes||[]).forEach(n=>{ clips[n-1]="clipes/tomada"+n+".mp4"; }); final=l.final?Date.now():0;
   const m=await api("api/musicas"); (m.musicas||[]).forEach(n=>{ mus[n]="musicas/"+n; });
+  if(vazioNoServidor) await gravaAgora().catch(()=>{});
 }
 const novoIdLocal=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const BK={
@@ -702,23 +748,25 @@ function abrirAjuda(){
     <dt>Prompt negativo</dt><dd>O que o gerador deve evitar.</dd>
     <dt>+ Nova cena</dt><dd>Acrescenta uma cena no fim.</dd>
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
-    <dt>Reordenar cenas</dt><dd>Arraste uma cena (pela alça <b>⠿</b>, pela imagem ou pelo título) e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status e o clipe acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
+    <dt>Reordenar cenas</dt><dd>Arraste uma cena (pela alça <b>⠿</b>, pela imagem ou pelo título) e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status, o clipe e a capa acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
+    <dt>Plano e ação</dt><dd>Os dois textos do alto de cada cena são campos: clique e edite.</dd>
+    <dt>Remover clipe, Excluir cena</dt><dd><b>Remover clipe</b> apaga só o vídeo anexado. <b>Excluir cena</b> apaga a cena e o clipe dela (pede um segundo clique) e as cenas seguintes sobem.</dd>
     <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>
   <dl>
-    <dt>Tocar sequência</dt><dd>Reproduz os clipes anexados, na ordem das cenas.</dd>
+    <dt>Tocar sequência</dt><dd>Reproduz os clipes anexados, na ordem das cenas. Clique no número de uma cena para pular direto para ela.</dd>
     <dt>Ver quadros</dt><dd>Abre um rolo de filme pequeno que passa os quadros dos clipes um por um. Clique num quadro para selecioná-lo: aí dá para <b>Apagar</b> ou <b>Incluir</b> imagens de uma pasta, que entram depois do quadro selecionado. <b>Exportar capa</b> baixa o quadro selecionado como JPG em resolução cheia e o usa como capa da cena (aparece no cartão da cena). <b>Restaurar</b> extrai os quadros de novo. As mudanças valem para o rolo; os clipes originais não são alterados.</dd>
     <dt>Montar vídeo final</dt><dd>Só na versão com servidor Go. Iguala o formato (1080×1920, 24 fps), corta cada clipe em 4 s, junta tudo, mistura as músicas e gera o <code>curta.mp4</code>.</dd>
-    <dt>Copiar script do FFmpeg</dt><dd>Para quem usa só o navegador: copia os comandos que fazem essa montagem no seu computador.</dd>
+    <dt>Copiar script do FFmpeg</dt><dd>Só na versão sem servidor: copia os comandos que fazem essa montagem no seu computador.</dd>
     <dt>Ouvir prévia com música</dt><dd>Toca os clipes em sequência (4 s cada) com as músicas entrando nos segundos definidos e o volume do áudio original. Serve para conferir antes de montar; o resultado final pode diferir um pouco (fade e limitador).</dd>
     <dt>Música de fundo</dt><dd><b>Adicionar música</b> aceita vários arquivos (até 10). Em cada faixa: <b>Início</b> (segundo em que começa), <b>Volume</b>, <b>Repetir</b> (toca em loop até o fim), <b>Trocar</b> (outro arquivo no lugar) e <b>Remover</b>. O volume do áudio original dos clipes tem controle próprio.</dd>
   </dl>
   <h3>3 · Publicar</h3>
   <dl>
-    <dt>Título, legenda e agendamento</dt><dd>Um cartão por plataforma. O checklist (conteúdo de IA, direitos, revisão) precisa estar marcado para o cartão ficar “pronto para agendar”.</dd>
+    <dt>Título, legenda e agendamento</dt><dd>Um cartão por plataforma. Título, legenda, data e o checklist (conteúdo de IA, direitos, revisão) precisam estar preenchidos para o cartão ficar “pronto para agendar”.</dd>
     <dt>Copiar título e legenda</dt><dd>Copia o texto para colar na plataforma.</dd>
-    <dt>Exportar para o YouTube</dt><dd>Copia um JSON para o script <code>postar_youtube.py</code> (uso sem servidor).</dd>
+    <dt>Exportar para o YouTube</dt><dd>Copia um JSON para o script <code>scripts/postar_youtube.py</code> (uso sem servidor).</dd>
     <dt>Conectar conta do Google, Simular envio, Enviar ao YouTube</dt><dd>Só com o servidor Go. Conectar autoriza sua conta; Simular mostra o pedido sem enviar; Enviar sobe o vídeo como privado (agendado, se houver data) e pede uma segunda confirmação.</dd>
   </dl>
   <h3>Onde ficam os dados</h3>
@@ -736,11 +784,12 @@ function tocar(ids,pause){
   for(const s of document.querySelectorAll("#seq span")) s.classList.toggle("on", +s.dataset.n===i);
 }
 
+const prontoPost = p => !!(p.ia&&p.dir&&p.leg&&p.quando&&p.titulo.trim()&&p.texto.trim());
 const PLAT = {yt:"YouTube Shorts", tt:"TikTok", ig:"Instagram Reels"};
 function renderPublicar(){
   const el=$("#publicar");
   el.innerHTML = `<div class="grid" style="margin-top:0">` + Object.keys(PLAT).map(k=>{
-    const p=S.posts[k]; const ok=p.ia&&p.dir&&p.leg&&p.quando;
+    const p=S.posts[k]; const ok=prontoPost(p);
     return `<article class="panel plat" data-k="${k}">
       <div class="row" style="justify-content:space-between"><h3>${PLAT[k]}</h3><span class="${ok?'ready':'notready'}">${ok?'pronto para agendar':'faltam itens'}</span></div>
       <div><label for="ti-${k}">Título</label><input type="text" id="ti-${k}" data-f="titulo" value="${esc(p.titulo)}"></div>
@@ -759,7 +808,7 @@ function renderPublicar(){
   el.oninput = el.onchange = e=>{
     const a=e.target.closest("[data-k]"); if(!a||!e.target.dataset.f) return;
     const p=S.posts[a.dataset.k]; const f=e.target.dataset.f; p[f]= e.target.type==="checkbox"? e.target.checked : e.target.value; save();
-    if(e.type==="change"){ const ok=p.ia&&p.dir&&p.leg&&p.quando; const s=$(".ready,.notready",a); s.className=ok?"ready":"notready"; s.textContent=ok?"pronto para agendar":"faltam itens"; }
+    if(e.type==="change"){ const ok=prontoPost(p); const s=$(".ready,.notready",a); s.className=ok?"ready":"notready"; s.textContent=ok?"pronto para agendar":"faltam itens"; }
   };
   el.onclick = e=>{ const x=e.target.closest("[data-ex]"); if(x){ const p=S.posts.yt; if(!p.ia) return toast("Marque a declaração de conteúdo de IA antes de exportar"); copy(JSON.stringify({video:"curta.mp4",titulo:p.titulo,texto:p.texto,quando:p.quando,conteudo_ia:p.ia},null,2)); return; } const b=e.target.closest("[data-cp]"); if(b){ const p=S.posts[b.dataset.cp]; copy(p.titulo+"\n\n"+p.texto); } };
 }

@@ -45,6 +45,12 @@ Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, cor
 
 **Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar quadros e incluir imagens de uma pasta. A mudança vale para o rolo, não altera os clipes nem a montagem. **Exportar capa** baixa o quadro selecionado como JPG em resolução cheia e o grava como capa da cena (uma versão menor fica no projeto).
 
+**Cenas:** o plano e a ação são editáveis, dá para remover o clipe, excluir a cena e reordenar. O vídeo montado usa a duração real de cada clipe, até 4 s.
+
+### Sem servidor: script do YouTube
+
+A versão HTML pode copiar um JSON que o script `scripts/postar_youtube.py` (Python, API do YouTube) usa para enviar o vídeo. Ele tem o mesmo requisito de credenciais da versão Go.
+
 ### Postar no YouTube
 
 1. No Google Cloud, crie um projeto e ative a **YouTube Data API v3**.

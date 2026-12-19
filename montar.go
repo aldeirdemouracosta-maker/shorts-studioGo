@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,12 +39,19 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		}
 	}
 
-	if err := validaMix(dataDir, float64(len(cenas)*segundos), mix); err != nil {
-		return err
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
+
+	// duração real de cada cena: clipes mais curtos que `segundos` não são esticados
+	durs := make([]float64, len(cenas))
+	total := 0.0
+	for i, n := range cenas {
+		durs[i] = duracaoClipe(ctx, filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n)), float64(segundos))
+		total += durs[i]
+	}
+	if err := validaMix(dataDir, total, mix); err != nil {
+		return err
+	}
 
 	trab := filepath.Join(dataDir, "trabalho")
 	_ = os.RemoveAll(trab)
@@ -54,12 +62,11 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 
 	filtro := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p",
 		largura, altura, largura, altura)
-	dur := fmt.Sprint(segundos)
-
 	var lista strings.Builder
 	for i, n := range cenas {
 		in := filepath.Join(dataDir, "clipes", fmt.Sprintf("tomada%d.mp4", n))
 		saida := fmt.Sprintf("n%03d.mp4", i)
+		dur := fmt.Sprintf("%.3f", durs[i])
 		args := []string{"-y", "-v", "error", "-i", in}
 		if temAudio(ctx, in) {
 			args = append(args, "-t", dur, "-vf", filtro, "-map", "0:v:0", "-map", "0:a:0",
@@ -87,7 +94,7 @@ func Montar(ctx context.Context, dataDir string, cenas []int, segundos, largura,
 		return fmt.Errorf("falha ao juntar os clipes: %w", err)
 	}
 	if len(mix.Musicas) > 0 {
-		misturado, err := misturaMusicas(ctx, dataDir, tmp, float64(len(cenas)*segundos), mix)
+		misturado, err := misturaMusicas(ctx, dataDir, tmp, total, mix)
 		os.Remove(tmp)
 		if err != nil {
 			return err
@@ -184,6 +191,20 @@ func misturaMusicas(ctx context.Context, dataDir, video string, dur float64, mix
 		return "", fmt.Errorf("falha ao misturar a música: %w", err)
 	}
 	return saida, nil
+}
+
+// duracaoClipe devolve a duração do clipe limitada a `max`; se o ffprobe não souber, usa `max`.
+func duracaoClipe(ctx context.Context, arquivo string, max float64) float64 {
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration",
+		"-of", "csv=p=0", arquivo).Output()
+	if err != nil {
+		return max
+	}
+	d, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || d < 0.1 || d > max {
+		return max
+	}
+	return d
 }
 
 func temAudio(ctx context.Context, arquivo string) bool {

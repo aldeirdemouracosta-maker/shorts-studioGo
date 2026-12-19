@@ -58,6 +58,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("PUT /api/projeto", s.putProjeto)
 	m.HandleFunc("GET /api/clipes", s.listaClipes)
 	m.HandleFunc("POST /api/clipes/ordem", s.ordenaClipes)
+	m.HandleFunc("DELETE /api/clipes/{n}", s.apagaClipe)
 	m.HandleFunc("POST /api/clipes/{n}", s.enviaClipe)
 	m.HandleFunc("GET /clipes/{nome}", s.servirClipe)
 	m.HandleFunc("GET /api/musicas", s.listaMusicas)
@@ -70,7 +71,11 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /api/youtube/auth", s.ytAuth)
 	m.HandleFunc("GET /oauth/callback", s.ytCallback)
 	m.HandleFunc("POST /api/youtube/enviar", s.ytEnviar)
-	m.Handle("GET /", http.FileServerFS(s.web))
+	estatico := http.FileServerFS(s.web)
+	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache") // sempre confere se a página mudou depois de uma atualização
+		estatico.ServeHTTP(w, r)
+	})
 	return s.guard(m)
 }
 
@@ -288,6 +293,26 @@ func (s *Server) ordenaClipes(w http.ResponseWriter, r *http.Request) {
 			erroJSON(w, http.StatusInternalServerError, "falha ao reordenar os clipes")
 			return
 		}
+	}
+	escreveJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) apagaClipe(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 || n > 99 {
+		erroJSON(w, http.StatusBadRequest, "número de cena inválido (1 a 99)")
+		return
+	}
+	if !s.montando.TryLock() {
+		erroJSON(w, http.StatusConflict, "há uma montagem em andamento; espere terminar")
+		return
+	}
+	defer s.montando.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.Remove(s.clipePath(n)); err != nil && !os.IsNotExist(err) {
+		erroJSON(w, http.StatusInternalServerError, "falha ao remover o clipe")
+		return
 	}
 	escreveJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

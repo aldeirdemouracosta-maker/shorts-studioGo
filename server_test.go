@@ -276,3 +276,64 @@ func TestOrdenarClipes(t *testing.T) {
 		}
 	}
 }
+
+// Clipes mais curtos que o limite não podem ser esticados: vídeo e áudio têm de terminar juntos.
+func TestMontarClipeCurtoNaoEsticaAudio(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg ausente")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe ausente")
+	}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "clipes"), 0o755)
+	gera := func(n int, args ...string) {
+		a := append([]string{"-y", "-v", "error"}, args...)
+		a = append(a, filepath.Join(dir, "clipes", fmt.Sprintf("tomada%d.mp4", n)))
+		if out, err := exec.Command("ffmpeg", a...).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg: %v %s", err, out)
+		}
+	}
+	// 3 s com áudio e 1 s sem áudio, com limite de 3 s por cena: total esperado 4 s
+	gera(1, "-f", "lavfi", "-i", "testsrc=s=320x180:d=3:r=24", "-f", "lavfi", "-i", "sine=d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest")
+	gera(2, "-f", "lavfi", "-i", "testsrc2=s=180x320:d=1:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p")
+	if err := Montar(context.Background(), dir, []int{1, 2}, 3, 270, 480, Mix{}); err != nil {
+		t.Fatal(err)
+	}
+	dur := func(stream string) float64 {
+		out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", stream, "-show_entries", "stream=duration", "-of", "csv=p=0", filepath.Join(dir, "curta.mp4")).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d float64
+		fmt.Sscanf(strings.TrimSpace(string(out)), "%f", &d)
+		return d
+	}
+	v, a := dur("v"), dur("a")
+	if v < 3.8 || v > 4.3 {
+		t.Errorf("vídeo deveria ter ~4 s, tem %.2f", v)
+	}
+	if a < v-0.3 || a > v+0.3 {
+		t.Errorf("áudio (%.2f s) deveria acompanhar o vídeo (%.2f s)", a, v)
+	}
+}
+
+func TestApagarClipe(t *testing.T) {
+	s, h := novoServidor(t)
+	os.MkdirAll(filepath.Dir(s.clipePath(1)), 0o755)
+	os.WriteFile(s.clipePath(2), []byte("x"), 0o644)
+	if w := pedido(h, "DELETE", "/api/clipes/2", nil, nil); w.Code != 200 {
+		t.Fatalf("apagar clipe existente: %d", w.Code)
+	}
+	if _, err := os.Stat(s.clipePath(2)); err == nil {
+		t.Fatal("o clipe deveria ter sido removido")
+	}
+	if w := pedido(h, "DELETE", "/api/clipes/2", nil, nil); w.Code != 200 {
+		t.Fatalf("apagar de novo deveria ser inofensivo, veio %d", w.Code)
+	}
+	for _, n := range []string{"0", "100", "abc"} {
+		if w := pedido(h, "DELETE", "/api/clipes/"+n, nil, nil); w.Code != 400 {
+			t.Fatalf("DELETE /api/clipes/%s deveria dar 400, veio %d", n, w.Code)
+		}
+	}
+}
