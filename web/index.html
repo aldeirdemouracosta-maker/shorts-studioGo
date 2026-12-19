@@ -103,6 +103,8 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .badge{font-family:var(--mono);font-size:11px;color:var(--amber);border:1px solid var(--amber);border-radius:99px;padding:0 7px}
 .mini{padding:3px 9px;font-size:12px}
 .thumb .capa-mini{position:absolute;right:6px;bottom:6px;width:38%;height:auto;object-fit:cover;aspect-ratio:9/16;border:2px solid var(--amber);border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+.ytenvio{margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.ytenvio h4{font-family:var(--display);font-size:15px;margin:0 0 6px;color:var(--amber)}
 .mover{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .alca{cursor:grab;user-select:none;padding:2px 6px;color:var(--mute);font-size:18px;line-height:1}
 .scene{cursor:grab}
@@ -798,12 +800,11 @@ function renderPublicar(){
       <label class="check"><input type="checkbox" data-f="ia" ${p.ia?'checked':''}> Marquei o vídeo como conteúdo gerado por IA</label>
       <label class="check"><input type="checkbox" data-f="dir" ${p.dir?'checked':''}> Tenho direitos sobre imagem, texto e música</label>
       <label class="check"><input type="checkbox" data-f="leg" ${p.leg?'checked':''}> Revisei legenda e hashtags</label>
-      <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${k==='yt'?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
+      <div class="actions"><button class="btn small" data-cp="${k}">Copiar título e legenda</button>${k==='yt'&&!API?'<button class="btn ghost small" data-ex="yt">Exportar para o YouTube</button>':''}</div>
+      ${k==='yt'&&API?`<div class="ytenvio" id="ytbox"><h4>Enviar ao YouTube</h4><p class="sub" id="ytst" style="margin:0 0 10px">Verificando…</p><div class="actions" id="ytact"></div><pre id="ytout" hidden></pre></div>`:""}
     </article>`;
   }).join("") + `</div>
-  ` + (API
-    ? `<div class="panel" id="ytbox" style="margin-top:14px"><h3 style="font-family:var(--display);margin:0 0 6px">Enviar ao YouTube</h3><p class="sub" id="ytst" style="margin:0 0 10px">Verificando…</p><div class="actions" id="ytact"></div><pre id="ytout" hidden></pre></div>`
-    : `<p class="sub" style="margin-top:14px">Esta é a versão só de navegador: ela prepara o conteúdo e o checklist. Para montar o vídeo e postar no YouTube, rode a versão em Go (veja o README).</p>`);
+  ` + (API ? "" : `<p class="sub" style="margin-top:14px">Esta é a versão só de navegador: ela prepara o conteúdo e o checklist. Para montar o vídeo e postar no YouTube, rode a versão em Go (veja o README).</p>`);
   if(API) ytInit();
   el.oninput = el.onchange = e=>{
     const a=e.target.closest("[data-k]"); if(!a||!e.target.dataset.f) return;
@@ -828,7 +829,7 @@ async function ytInit(){
   const go=$("#ytgo");
   if(go){ let armado=false;
     go.onclick=async()=>{
-      const p=S.posts.yt; if(!(p.ia&&p.dir&&p.leg)) return toast("Marque os três itens do checklist do YouTube");
+      const p=S.posts.yt; if(!prontoPost(p)) return toast("Preencha título, legenda e data e marque os três itens do checklist do YouTube");
       if(!armado){ armado=true; go.textContent="Confirmar envio agora"; setTimeout(()=>{ armado=false; go.textContent="Enviar ao YouTube"; },6000); return; }
       go.disabled=true; go.textContent="Enviando…";
       try{ const r=await api("api/youtube/enviar",{method:"POST",headers:JSONH,body:corpo(false)}); mostra("Enviado: "+r.url+"\nO vídeo fica privado até a data agendada (ou até você publicar no YouTube Studio)."); go.textContent="Enviado"; }
