@@ -3,3 +3,4 @@ shorts-studio.exe
 *.exe
 client_secret.json
 token.json
+conector-ia/target/

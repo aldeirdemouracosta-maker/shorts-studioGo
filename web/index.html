@@ -145,7 +145,7 @@ nav [data-tab=montagem]{--m:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F
 nav [data-tab=publicar]{--m:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M10%2014%2021%203M21%203l-6.5%2018a.55.55%200%200%201-1%200L10%2014l-7-3.5a.55.55%200%200%201%200-1z'%2F%3E%3C%2Fsvg%3E")}
 h1{--m:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Crect%20x%3D'4'%20y%3D'4'%20width%3D'16'%20height%3D'16'%20rx%3D'2'%2F%3E%3Cpath%20d%3D'M8%204v16M16%204v16M4%208h4M4%2012h16M4%2016h4M16%208h4M16%2016h4'%2F%3E%3C%2Fsvg%3E")}
 .btn::before,nav button::before{content:"";flex:0 0 auto;width:1.15em;height:1.15em;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
-.btn.mini::before{display:none}
+.btn.mini::before,details.ia .btn::before{display:none}
 .btn:not([id]):not([data-cp]):not([data-del]):not([data-rm]):not([data-rmclip]):not([data-ex]):not([data-ac]):not(label):not(a)::before{display:none}
 h1{display:flex;align-items:center;gap:10px}
 h1::before{content:"";width:34px;height:34px;border-radius:9px;flex:0 0 auto;background:var(--amber);-webkit-mask:none;mask:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
@@ -181,6 +181,20 @@ textarea:focus,input:focus,select:focus{border-color:var(--amber);outline:none;b
 .player{position:relative}
 .legenda{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);max-width:88%;background:rgba(0,0,0,.58);color:#fff;font-weight:700;font-size:clamp(13px,3.4vw,22px);line-height:1.25;padding:.35em .7em;border-radius:6px;text-align:center;pointer-events:none;white-space:pre-line}
 .alca{touch-action:none}
+details.ia{margin-bottom:14px}
+details.ia>summary{cursor:pointer;font-weight:600;list-style:none;display:flex;gap:8px;align-items:center}
+details.ia>summary::-webkit-details-marker{display:none}
+details.ia>summary::before{content:"▸";color:var(--amber);transition:transform .15s}
+details.ia[open]>summary::before{transform:rotate(90deg)}
+details.ia .sub{font-weight:400;color:var(--mute);font-size:13px}
+.ia-body{margin-top:10px;display:grid;gap:10px}
+.ia-lin{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 10px;align-items:end}
+.ia-lin label{margin:0}
+.ia-lin input,.ia-lin select{width:100%;min-width:0}
+details.ia-con{border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+details.ia-con summary{cursor:pointer;font-size:13px;color:var(--mute)}
+.ia-nota{font-size:12px;color:var(--mute);margin:0}
+.ia-erro{color:#f0907a}
 details.aj{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 details.aj summary{cursor:pointer;font-size:13px;color:var(--mute);list-style:none;display:flex;gap:8px;align-items:center}
 details.aj summary::-webkit-details-marker{display:none}
@@ -403,15 +417,104 @@ function stats(){
   $("#stats").innerHTML = `<span class="pill">cenas <b>${n}</b></span><span class="pill">geradas <b>${g}/${n}</b></span><span class="pill">aprovadas <b>${a}/${n}</b></span><span class="pill">duração <b>~${tot} s</b></span>`;
 }
 
+// ---- IA: o servidor Go chama o conector em Rust (conector-ia); as chaves ficam em data/ia.json e nunca chegam aqui ----
+let iaSt=null, iaIdeia=LS.get("estudio-ia-ideia")||"", iaN=6, iaProv="", iaInstr="", iaBusy=false, iaAberto=false, iaMsg="", iaArmado=false;
+const IA_NOMES={gemini:"Gemini (tem plano grátis)",claude:"Claude",openai:"OpenAI ou compatível",ollama:"Ollama (no seu computador)"};
+async function iaCarrega(){
+  try{ iaSt=await api("api/ia"); }catch(e){ iaSt=null; }
+  if(iaSt && !iaProv){ const p=iaSt.provedores; iaProv=iaSt.ativo||Object.keys(p).find(k=>p[k].tem_chave)||"gemini"; }
+}
+function renderIA(){
+  const corpo=$("#iaBody"); if(!corpo) return;
+  $("#iaBox").ontoggle=e=>{ iaAberto=e.target.open; };
+  if(!API){ corpo.innerHTML=`<p class="ia-nota">A IA precisa do servidor Go aberto (<code>go run .</code>). Sem ele, use os botões “Copiar prompt” e cole nas ferramentas online.</p>`; return; }
+  if(!iaSt){ corpo.innerHTML=`<p class="ia-nota">Carregando…</p>`; iaCarrega().then(()=>{ if($("#iaBody")===corpo) renderIA(); }); return; }
+  const P=iaSt.provedores, pv=P[iaProv]||{};
+  $("#iaResumo").textContent = pv.tem_chave||!pv.exige_chave ? "· "+(pv.nome||"")+" pronto" : "· falta a chave do "+(pv.nome||"provedor");
+  const opts=Object.keys(IA_NOMES).map(k=>`<option value="${k}" ${k===iaProv?"selected":""}>${IA_NOMES[k]}${P[k]&&(P[k].tem_chave||!P[k].exige_chave)?"":" — sem chave"}</option>`).join("");
+  const nCenas=S.cenas.length, tem=S.cenas.some(c=>c.prompt.trim());
+  const ph=iaProv==="ollama"?"http://127.0.0.1:11434":iaProv==="openai"?"https://api.openai.com/v1 (ou Groq, OpenRouter…)":"padrão do provedor";
+  corpo.innerHTML=`
+  <div><label for="iaIdeia">Descreva a ideia do vídeo</label><textarea id="iaIdeia" maxlength="2000" placeholder="Ex.: Elias exausto no deserto é alimentado por um anjo (1 Reis 19)">${esc(iaIdeia)}</textarea></div>
+  <div class="ia-lin">
+    <div><label for="iaN">Cenas</label><input id="iaN" type="number" min="1" max="12" value="${iaN}"></div>
+    <div><label for="iaProv">Provedor</label><select id="iaProv">${opts}</select></div>
+    <div><button class="btn small" id="iaGerar" ${iaBusy?"disabled":""}>${iaBusy?"Pensando…":iaArmado?"Substituir as "+nCenas+" cenas?":"Gerar roteiro"}</button></div>
+  </div>
+  <div><label for="iaInstr">Como melhorar um prompt (opcional, usado pelo botão “Melhorar com IA” de cada cena)</label><input id="iaInstr" maxlength="500" value="${esc(iaInstr)}" placeholder="Ex.: mais luz dourada, câmera lenta"></div>
+  ${iaMsg?`<p class="ia-nota ${iaMsg.startsWith("!")?"ia-erro":""}" role="status">${esc(iaMsg.replace(/^!/,""))}</p>`:""}
+  ${!iaSt.conector?`<p class="ia-nota ia-erro">O conector em Rust não foi encontrado. Compile com <code>cargo build --release</code> na pasta conector-ia.</p>`:""}
+  <details class="ia-con" ${pv.tem_chave||!pv.exige_chave?"":"open"}><summary>Conexão com ${esc(pv.nome||"")}</summary>
+    <div class="ia-lin" style="margin-top:8px">
+      ${pv.exige_chave?`<div><label for="iaChave">Chave de API</label><input id="iaChave" type="password" autocomplete="off" placeholder="${pv.tem_chave?(pv.origem==="ambiente"?"usando a variável de ambiente":"chave salva — cole outra para trocar"):"cole a chave aqui"}"></div>`:""}
+      <div><label for="iaModelo">Modelo</label><input id="iaModelo" maxlength="100" value="${esc(pv.modelo||"")}" placeholder="padrão do provedor"></div>
+      ${iaProv==="openai"||iaProv==="ollama"?`<div><label for="iaBase">Endereço</label><input id="iaBase" maxlength="300" value="${esc(pv.base_url||"")}" placeholder="${esc(ph)}"></div>`:""}
+    </div>
+    <div class="actions"><button class="btn ghost small" id="iaSalvar">Salvar</button><button class="btn ghost small" id="iaTestar" ${iaBusy?"disabled":""}>Salvar e testar</button>${pv.tem_chave&&pv.origem==="arquivo"?`<button class="btn ghost small" id="iaApagar">Apagar chave</button>`:""}${iaProv==="ollama"?`<button class="btn ghost small" id="iaModelos">Ver modelos instalados</button>`:""}</div>
+    <p class="ia-nota">A chave fica só em <code>data/ia.json</code> neste computador; a página nunca a recebe de volta. Essa pasta não vai para o GitHub.</p>
+  </details>`;
+  const set=(m)=>{ iaMsg=m; renderIA(); };
+  $("#iaIdeia").oninput=e=>{ iaIdeia=e.target.value; LS.set("estudio-ia-ideia",iaIdeia); iaArmado=false; };
+  $("#iaN").onchange=e=>{ iaN=Math.max(1,Math.min(12,parseInt(e.target.value)||6)); e.target.value=iaN; };
+  $("#iaInstr").oninput=e=>{ iaInstr=e.target.value; };
+  $("#iaProv").onchange=e=>{ iaProv=e.target.value; iaMsg=""; iaArmado=false; renderIA(); };
+  $("#iaGerar").onclick=()=>iaGerar(tem);
+  const campos=()=>{ const o={provedor:iaProv,ativo:true,modelo:$("#iaModelo").value}; if($("#iaChave")&&$("#iaChave").value.trim()) o.chave=$("#iaChave").value; if($("#iaBase")) o.base_url=$("#iaBase").value; return o; };
+  const salva=async()=>{ await api("api/ia",{method:"PUT",headers:JSONH,body:JSON.stringify(campos())}); await iaCarrega(); };
+  $("#iaSalvar").onclick=async()=>{ try{ await salva(); set("Configuração salva."); }catch(err){ set("!"+err.message); } };
+  $("#iaTestar").onclick=async()=>{
+    try{ await salva(); iaBusy=true; set("Testando…"); const r=await api("api/ia/testar",{method:"POST",headers:JSONH,body:JSON.stringify({provedor:iaProv})}); iaBusy=false; set("Conexão ok com o modelo "+r.modelo+"."); }
+    catch(err){ iaBusy=false; set("!"+err.message); }
+  };
+  if($("#iaApagar")) $("#iaApagar").onclick=async()=>{ try{ await api("api/ia",{method:"PUT",headers:JSONH,body:JSON.stringify({provedor:iaProv,apagar_chave:true})}); await iaCarrega(); set("Chave apagada."); }catch(err){ set("!"+err.message); } };
+  if($("#iaModelos")) $("#iaModelos").onclick=async()=>{
+    try{ await salva(); const r=await api("api/ia/modelos",{method:"POST",headers:JSONH,body:JSON.stringify({provedor:"ollama"})}); set(r.modelos.length?"Instalados: "+r.modelos.join(", "):"Nenhum modelo instalado. Rode: ollama pull llama3.2"); }
+    catch(err){ set("!"+err.message); }
+  };
+}
+async function iaChama(rota,corpo){
+  iaBusy=true; iaMsg="Pensando… pode levar até um minuto."; renderIA(); renderBotoesIA();
+  try{ return await api(rota,{method:"POST",headers:JSONH,body:JSON.stringify(corpo)}); }
+  finally{ iaBusy=false; }
+}
+function renderBotoesIA(){ for(const b of document.querySelectorAll("[data-ia]")) b.disabled=iaBusy; }
+async function iaGerar(temCenas){
+  if(iaBusy) return;
+  if(!iaIdeia.trim()){ iaMsg="!Descreva a ideia do vídeo primeiro."; return renderIA(); }
+  if(temCenas&&!iaArmado){ iaArmado=true; renderIA(); setTimeout(()=>{ if(iaArmado){ iaArmado=false; if($("#iaBody")) renderIA(); } },5000); return; }
+  iaArmado=false;
+  try{
+    const r=await iaChama("api/ia/roteiro",{provedor:iaProv,ideia:iaIdeia,n_cenas:iaN});
+    S.cenas=r.cenas.map(c=>({plano:c.plano,acao:c.acao,prompt:c.prompt,status:"pendente",capa:null}));
+    if(r.estilo) S.estilo=r.estilo;
+    if(r.negativo) S.negativo=r.negativo;
+    if(r.titulo) S.posts.yt.titulo=r.titulo;
+    if(r.legenda) S.posts.yt.texto=r.legenda;
+    for(const k in clipDur) delete clipDur[k];
+    iaMsg="Roteiro com "+S.cenas.length+(S.cenas.length===1?" cena":" cenas")+" criado. Ctrl+Z desfaz.";
+    save(); renderRoteiro(); stats(); toast("Roteiro gerado");
+  }catch(err){ iaMsg="!"+err.message; renderIA(); renderBotoesIA(); }
+}
+async function iaMelhora(i){
+  if(iaBusy) return;
+  const c=S.cenas[i]; if(!c||!c.prompt.trim()) return toast("A cena não tem prompt para melhorar");
+  try{
+    const r=await iaChama("api/ia/melhorar",{provedor:iaProv,prompt:c.prompt,instrucao:iaInstr,estilo:S.estilo});
+    c.prompt=r.prompt; iaMsg="Cena "+(i+1)+" melhorada. Ctrl+Z desfaz."; save(); renderRoteiro(); toast("Prompt melhorado");
+  }catch(err){ iaMsg="!"+err.message; iaAberto=true; renderRoteiro(); toast("A IA não respondeu: "+err.message); }
+}
+
 function renderRoteiro(){
   const el = $("#roteiro");
   el.innerHTML = `
+  <details class="panel ia" id="iaBox" ${iaAberto?"open":""}><summary>Gerar com IA <span class="sub" id="iaResumo"></span></summary><div class="ia-body" id="iaBody"></div></details>
   <div class="panel two">
     <div><label for="estilo">Bloco de estilo (vai no início de todo prompt)</label><textarea id="estilo">${esc(S.estilo)}</textarea></div>
     <div><label for="neg">Prompt negativo</label><textarea id="neg">${esc(S.negativo)}</textarea>
       <div class="actions"><button class="btn ghost small" id="addScene">Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button></div></div>
   </div>
   <div class="grid" id="cenas"></div>`;
+  renderIA();
   $("#estilo").oninput = e=>{ S.estilo=e.target.value; save(); };
   $("#neg").oninput = e=>{ S.negativo=e.target.value; save(); };
   $("#addScene").onclick = ()=>{ S.cenas.push({plano:"Novo plano",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}); save(); renderRoteiro(); stats(); };
@@ -433,7 +536,7 @@ function renderRoteiro(){
         <select data-st="${i}" aria-label="Status da cena ${i+1}" style="width:auto"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select>
       </div>
       ${ajustesHtml(c,i)}
-      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button><label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>
+      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button>${API?`<button class="btn ghost small" data-ia="${i}" ${iaBusy?"disabled":""}>Melhorar com IA</button>`:""}<label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>
     </div>`;
     g.appendChild(d);
   });
@@ -466,6 +569,7 @@ function renderRoteiro(){
   };
   g.onclick = e=>{
     const b=e.target.closest("[data-cp]"); if(b) return copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo);
+    const ia=e.target.closest("[data-ia]"); if(ia) return iaMelhora(+ia.dataset.ia);
     const m=e.target.closest("[data-mv]"); if(m) return moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
     const r=e.target.closest("[data-rmclip]"); if(r) return removeClipe(+r.dataset.rmclip);
     const x=e.target.closest("[data-del]");
@@ -954,6 +1058,7 @@ function abrirAjuda(){
     <dt>Copiar todos os prompts</dt><dd>Copia o roteiro inteiro, cena por cena, já com o bloco de estilo.</dd>
     <dt>Reordenar cenas</dt><dd>Arraste uma cena (pela alça <b>⠿</b>, pela imagem ou pelo título) e solte sobre outra, ou use as setas <b>↑ ↓</b>. O prompt, o status, o clipe e a capa acompanham a cena. Se já havia vídeo final, monte de novo para refletir a ordem.</dd>
     <dt>Ajustes do clipe</dt><dd>Em cada cena: <b>Início</b> (quantos segundos cortar do começo do clipe), <b>Duração</b> (0 = automática: até 4 s ou o que o clipe tiver), <b>Transição</b> (corte seco, fade pelo preto ou dissolver com a cena anterior, 0,5 s) e <b>Texto na tela</b> (legenda fixa durante a cena, até 100 caracteres). A linha abaixo dos campos mostra quanto do clipe será usado. Tudo isso vale na montagem e nas prévias; o texto na tela e as transições só entram no vídeo final com o servidor Go.</dd>
+    <dt>Gerar com IA</dt><dd>Na aba Roteiro, o painel <b>Gerar com IA</b> transforma uma ideia em roteiro (cenas, bloco de estilo, prompt negativo, título e legenda do YouTube) e cada cena tem <b>Melhorar com IA</b>. Funciona só com o servidor Go aberto e um provedor configurado em <b>Conexão</b>: Gemini (tem plano grátis), Claude, OpenAI ou compatível, ou Ollama no seu computador. Tudo pode ser desfeito com Ctrl+Z.</dd>
     <dt>Desfazer</dt><dd>O botão <b>Desfazer</b> do topo (ou Ctrl+Z fora de um campo de texto) volta a última edição: textos, status, música, reordenação e exclusão de cena. Um clipe apagado não volta; anexe de novo.</dd>
     <dt>Plano e ação</dt><dd>Os dois textos do alto de cada cena são campos: clique e edite.</dd>
     <dt>Remover clipe, Excluir cena</dt><dd><b>Remover clipe</b> apaga só o vídeo anexado. <b>Excluir cena</b> apaga a cena e o clipe dela (pede um segundo clique) e as cenas seguintes sobem.</dd>

@@ -33,8 +33,10 @@ type Server struct {
 	montando  sync.Mutex // uma montagem por vez
 	oauthLock sync.Mutex
 	projMu    sync.RWMutex
-	atual     string // id do projeto aberto
-	oauthWant string // "state" esperado no retorno do Google
+	iaMu      sync.Mutex // protege data/ia.json
+	iaOcupado sync.Mutex // um pedido à IA por vez
+	atual     string     // id do projeto aberto
+	oauthWant string     // "state" esperado no retorno do Google
 }
 
 func newServer(dataDir, host string, web fs.FS) (*Server, error) {
@@ -71,6 +73,7 @@ func (s *Server) routes() http.Handler {
 	m.HandleFunc("GET /api/youtube/auth", s.ytAuth)
 	m.HandleFunc("GET /oauth/callback", s.ytCallback)
 	m.HandleFunc("POST /api/youtube/enviar", s.ytEnviar)
+	s.iaRotas(m)
 	estatico := http.FileServerFS(s.web)
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache") // sempre confere se a página mudou depois de uma atualização

@@ -75,11 +75,30 @@ Limites do YouTube a confirmar na documentação atual: projetos novos da API co
 
 Não implementados. Os dois exigem aprovação do app pelas plataformas. Por enquanto a página só prepara título, legenda e checklist.
 
+## IA: conector em Rust
+
+A conversa com os modelos de IA é feita por um programa em Rust, a pasta [`conector-ia`](conector-ia). O servidor Go só guarda a configuração e chama o conector; as chaves de API não passam pelo Go nem voltam para a página.
+
+Provedores: **Gemini** (Google AI Studio, tem plano grátis), **Claude**, **OpenAI** e qualquer serviço compatível (Groq, OpenRouter, LM Studio: troque o endereço) e **Ollama** (modelo local, sem chave).
+
+```powershell
+cd conector-ia
+cargo build --release
+```
+
+Na aba *Roteiro*, abra **Gerar com IA**, escolha o provedor, cole a chave em *Conexão* e use **Salvar e testar**. Depois: descreva a ideia e **Gerar roteiro**, ou use **Melhorar com IA** em uma cena. O resultado entra no projeto e pode ser desfeito com Ctrl+Z.
+
+- A configuração fica em `data/ia.json` (fora do Git). Também valem as variáveis `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` e `OPENAI_API_KEY`.
+- O Go procura o conector em `ESTUDIO_CONECTOR`, ao lado do executável, em `conector-ia/target/release` ou no `PATH`.
+- Contrato: o Go executa `conector-ia --config data/ia.json`, escreve um pedido JSON na entrada (`acao`: `roteiro`, `melhorar`, `testar` ou `modelos`) e lê `{"ok":true,...}` ou `{"ok":false,"erro":"..."}` na saída.
+- Cada pedido envia à IA só a ideia ou o prompt da cena (nunca imagens, vídeos ou outros dados do projeto).
+
 ## Testes
 
 ```powershell
 go vet ./...
 go test ./...
+cd conector-ia; cargo test
 ```
 
-Cobrem o projeto, a proteção contra outros sites, o envio de clipes, o corpo do pedido ao YouTube, o upload contra um servidor falso e uma montagem real com FFmpeg (pulada se o FFmpeg não estiver instalado). O envio real ao YouTube e o login com o Google **não** têm teste automático.
+Cobrem o projeto, a proteção contra outros sites, o envio de clipes, o corpo do pedido ao YouTube, o upload contra um servidor falso e uma montagem real com FFmpeg (pulada se o FFmpeg não estiver instalado). Os testes do conector em Rust usam servidores falsos (nenhuma chamada real, nenhuma chave). O envio real ao YouTube, o login com o Google e uma chamada real a Gemini, Claude ou OpenAI **não** têm teste automático.
