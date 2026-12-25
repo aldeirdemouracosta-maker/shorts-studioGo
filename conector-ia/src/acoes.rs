@@ -32,14 +32,14 @@ pub struct Pedido {
 const SISTEMA_ROTEIRO: &str = "Você é roteirista de vídeos curtos verticais (9:16) para YouTube Shorts, TikTok e Reels, feitos com geradores de vídeo por IA. Cada cena dura cerca de 4 segundos. \
 Responda SOMENTE com um objeto JSON, sem texto fora dele, neste formato: \
 {\"nome\": \"nome curto do projeto\", \
-\"estilo\": \"bloco de estilo e de personagens em inglês, reaproveitado no início de todo prompt\", \
+\"estilo\": \"bloco de estilo visual em inglês (imagem, luz, cores, época), reaproveitado no início de todo prompt\", \
 \"negativo\": \"o que o gerador deve evitar, em inglês\", \
 \"cenas\": [{\"plano\": \"tipo de plano em português, até 4 palavras\", \"acao\": \"o que acontece, uma frase em português\", \"prompt\": \"prompt em inglês para o gerador de vídeo: 1 a 3 frases com sujeito, ação, câmera e luz, sem repetir o bloco de estilo\"}], \
 \"titulo\": \"título de até 90 caracteres\", \"legenda\": \"legenda curta com 3 hashtags\"}. \
-Mantenha a continuidade visual e dos personagens entre as cenas. Não use marcas, pessoas reais nem conteúdo que os geradores de vídeo costumam recusar.";
+O gerador de vídeo trata cada prompt isoladamente e não conhece os personagens pelo nome. Por isso, antes de escrever as cenas, defina para cada personagem uma descrição fixa em inglês (idade, rosto, cabelo, barba, roupa e cores) e copie essa descrição, palavra por palavra, em todo prompt em que ele aparece. Nunca se refira a um personagem só pelo nome, por pronome ou por uma descrição resumida. Faça o mesmo com objetos e lugares que voltam em outra cena. Não use marcas, pessoas reais nem conteúdo que os geradores de vídeo costumam recusar.";
 
 const SISTEMA_MELHORAR: &str = "Você melhora prompts para geradores de vídeo por IA. Responda SOMENTE com um objeto JSON no formato {\"prompt\": \"...\"}. \
-Mantenha o sentido da cena, escreva em inglês, em 1 a 3 frases, com sujeito, ação, câmera, luz e movimento. Não repita o bloco de estilo.";
+Mantenha o sentido da cena, escreva em inglês, em 1 a 3 frases, com sujeito, ação, câmera, luz e movimento. Copie sem alterar as descrições de personagens (idade, rosto, cabelo, barba, roupa e cores) que já estiverem no prompt. Não repita o bloco de estilo.";
 
 fn faz_roteiro(cfg: &Config, p: &Pedido) -> Result<Value, String> {
     let ideia = corta(&p.ideia, 2000);
