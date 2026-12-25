@@ -6,24 +6,14 @@ Você escreve o roteiro em cenas, copia o prompt de cada cena para o gerador de 
 
 ![Publicar](docs/publicar.jpg)
 
-## Duas versões, a mesma interface
+## O que faz
 
-| | Versão HTML | Versão Go |
-|---|---|---|
-| Como usar | Abra `web/index.html` no navegador | `go run .` ou `shorts-studio.exe` |
-| Roteiro, prompts, checklist | Sim (salvo no navegador) | Sim (salvo em `data/projetos/<id>/projeto.json`) |
-| Histórico, renomear, duplicar, excluir | Sim | Sim |
-| Mesclar projetos | Só as cenas | Cenas, clipes e vídeos finais |
-| Anexar e prever clipes | Sim, só até fechar a página | Sim, salvos em `data/projetos/<id>/clipes/` |
-| Reordenar cenas (arrastar ou setas) | Sim | Sim, e os clipes acompanham |
-| Rolo de filme (apagar e incluir quadros, exportar capa) | Sim | Sim |
-| Músicas de fundo (várias) | Prévia com música e comando do FFmpeg | Prévia e mistura sozinho |
-| Montar `curta.mp4` | Só copia o script do FFmpeg | Monta sozinho (precisa de FFmpeg) |
-| Postar no YouTube | Não | Sim, com agendamento |
+- Roteiro em cenas, com geração e melhoria por IA, **Desfazer** e histórico de projetos (novo, abrir, renomear, excluir).
+- Anexar clipes um a um ou vários de uma vez, reordenar cenas e animar só um trecho de um quadro.
+- Montar o `curta.mp4` com músicas de fundo.
+- Preparar título e legenda por plataforma e enviar ao YouTube.
 
-A página detecta sozinha se há o servidor Go por trás e liga os recursos extras.
-
-## Versão Go
+## Como rodar
 
 Requisitos: Go 1.22+, FFmpeg e ffprobe no PATH. Só usa a biblioteca padrão.
 
@@ -31,7 +21,7 @@ Requisitos: Go 1.22+, FFmpeg e ffprobe no PATH. Só usa a biblioteca padrão.
 go run .
 ```
 
-Abre em `http://127.0.0.1:8080`. Opções: `-addr`, `-data` (pasta de dados) e `-abrir=false`.
+Abre em `http://127.0.0.1:8097`. Opções: `-addr`, `-data` (pasta de dados) e `-abrir=false`.
 
 O servidor escuta só em `127.0.0.1` e recusa pedidos de outros sites (verifica Host e Origin).
 
@@ -41,19 +31,13 @@ Na etapa 2, **Montar vídeo final** iguala cada clipe a 1080×1920 a 24 fps, cor
 
 **Música de fundo:** até 10 faixas, cada uma com início, volume e repetição, mais o volume do áudio original. Entram na mesma montagem, com fade e limitador.
 
-**Histórico e mesclagem:** os botões *Histórico* e *Ajuda* ficam no topo. Ao mesclar, as músicas de fundo não são copiadas, e os vídeos finais só são juntados se todos os projetos escolhidos tiverem um.
-
-**Rolo de filme:** *Ver quadros* mostra os quadros dos clipes numa faixa pequena. Dá para apagar quadros e incluir imagens de uma pasta. A mudança vale para o rolo, não altera os clipes nem a montagem. **Exportar capa** baixa o quadro selecionado como JPG em resolução cheia e o grava como capa da cena (uma versão menor fica no projeto).
+**Vários clipes de uma vez:** *Anexar vários clipes* preenche, na ordem, as cenas que ainda não têm clipe. Nomes como `1.mp4`, `tomada2.mp4` ou `cena3.mp4` vão pelo número; outros, na ordem em que os arquivos foram salvos.
 
 **Cenas:** o plano e a ação são editáveis, dá para remover o clipe, excluir a cena e reordenar (arrastando com o mouse, pela alça ⠿ com o dedo, ou com as setas). **Desfazer** (botão ou Ctrl+Z) volta a última edição, inclusive reordenar e excluir cena; um clipe apagado não volta.
 
 **Ajustes do clipe**, por cena: início (corte do começo), duração (padrão: até 4 s ou o que o clipe tiver, no máximo 30 s), transição (corte seco, fade pelo preto ou dissolver de 0,5 s com a cena anterior) e texto na tela (até 100 caracteres, com acentos). A montagem usa a duração real de cada trecho; áudio e vídeo terminam juntos.
 
 O texto na tela precisa de uma fonte TrueType: o app procura Arial, DejaVu ou Liberation no sistema. Se não achar, defina `ESTUDIO_FONTE` com o caminho de um arquivo `.ttf`.
-
-### Sem servidor: script do YouTube
-
-A versão HTML pode copiar um JSON que o script `scripts/postar_youtube.py` (Python, API do YouTube) usa para enviar o vídeo. Ele tem o mesmo requisito de credenciais da versão Go.
 
 ### Postar no YouTube
 
@@ -73,7 +57,7 @@ Limites do YouTube a confirmar na documentação atual: projetos novos da API co
 
 ### TikTok e Instagram
 
-Não implementados. Os dois exigem aprovação do app pelas plataformas. Por enquanto a página só prepara título, legenda e checklist.
+Não implementados. Os dois exigem aprovação do app pelas plataformas. Por enquanto a página prepara título e legenda para você publicar à mão.
 
 ## IA: conector em Rust
 

@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -21,8 +18,6 @@ import (
 // O projeto "aberto" é o que as rotas /api/projeto, /api/clipes, /api/musicas e /api/montar usam.
 
 var reIDProjeto = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
-
-const maxProjetosMesclar = 10
 
 func (s *Server) projDir(id string) string { return filepath.Join(s.dataDir, "projetos", id) }
 
@@ -253,28 +248,6 @@ func (s *Server) renomeiaProjeto(w http.ResponseWriter, r *http.Request) {
 	escreveJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) duplicaProjeto(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !s.existeProjeto(id) {
-		erroJSON(w, http.StatusNotFound, "projeto não encontrado")
-		return
-	}
-	nome := s.resumo(id).Nome + " (cópia)"
-	novo := novoID(nome)
-	s.mu.Lock() // não copia no meio de um salvamento
-	err := copiaPasta(s.projDir(id), s.projDir(novo))
-	s.mu.Unlock()
-	if err == nil {
-		err = s.gravaNome(novo, nome)
-	}
-	if err != nil {
-		_ = os.RemoveAll(s.projDir(novo))
-		erroJSON(w, http.StatusInternalServerError, "não consegui duplicar")
-		return
-	}
-	escreveJSON(w, http.StatusOK, map[string]string{"id": novo})
-}
-
 func (s *Server) apagaProjeto(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !s.existeProjeto(id) {
@@ -297,138 +270,6 @@ func (s *Server) apagaProjeto(w http.ResponseWriter, r *http.Request) {
 	escreveJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-type mesclarReq struct {
-	IDs  []string `json:"ids"`
-	Nome string   `json:"nome"`
-}
-
-// mesclaProjetos cria um projeto novo com as cenas e os clipes dos escolhidos, na ordem dada.
-// Se todos tiverem curta.mp4, os vídeos também são juntados. As músicas de fundo não são mescladas.
-func (s *Server) mesclaProjetos(w http.ResponseWriter, r *http.Request) {
-	var req mesclarReq
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
-		erroJSON(w, http.StatusBadRequest, "pedido inválido")
-		return
-	}
-	nome := limpa(req.Nome)
-	if nome == "" || len([]rune(nome)) > 80 {
-		erroJSON(w, http.StatusBadRequest, "o nome precisa ter de 1 a 80 caracteres")
-		return
-	}
-	if len(req.IDs) < 2 || len(req.IDs) > maxProjetosMesclar {
-		erroJSON(w, http.StatusBadRequest, fmt.Sprintf("escolha de 2 a %d projetos", maxProjetosMesclar))
-		return
-	}
-	vistos := map[string]bool{}
-	for _, id := range req.IDs {
-		if !s.existeProjeto(id) || vistos[id] {
-			erroJSON(w, http.StatusBadRequest, "projeto inexistente ou repetido: "+id)
-			return
-		}
-		vistos[id] = true
-	}
-
-	novo := novoID(nome)
-	if err := s.criaDirProjeto(novo); err != nil {
-		erroJSON(w, http.StatusInternalServerError, "não consegui criar o projeto")
-		return
-	}
-	falha := func(msg string) {
-		_ = os.RemoveAll(s.projDir(novo))
-		erroJSON(w, http.StatusBadRequest, msg)
-	}
-
-	var base map[string]json.RawMessage
-	var cenas []json.RawMessage
-	var finais []string
-	for k, id := range req.IDs {
-		s.mu.Lock()
-		b, err := os.ReadFile(filepath.Join(s.projDir(id), "projeto.json"))
-		s.mu.Unlock()
-		obj := map[string]json.RawMessage{}
-		if err == nil {
-			_ = json.Unmarshal(b, &obj)
-		}
-		if k == 0 {
-			base = obj
-		}
-		var cs []json.RawMessage
-		_ = json.Unmarshal(obj["cenas"], &cs)
-		if len(cenas)+len(cs) > 99 {
-			falha("o projeto mesclado passaria de 99 cenas")
-			return
-		}
-		for j := range cs {
-			orig := filepath.Join(s.projDir(id), "clipes", fmt.Sprintf("tomada%d.mp4", j+1))
-			if fileExists(orig) {
-				dst := filepath.Join(s.projDir(novo), "clipes", fmt.Sprintf("tomada%d.mp4", len(cenas)+j+1))
-				if err := copiaArquivo(orig, dst); err != nil {
-					falha("falha ao copiar um clipe")
-					return
-				}
-			}
-		}
-		cenas = append(cenas, cs...)
-		if f := filepath.Join(s.projDir(id), "curta.mp4"); fileExists(f) {
-			finais = append(finais, f)
-		}
-	}
-	if base == nil {
-		base = map[string]json.RawMessage{}
-	}
-	nb, _ := json.Marshal(nome)
-	cb, _ := json.Marshal(cenas)
-	base["nome"], base["cenas"] = nb, cb
-	base["musicas"], base["proxMusica"] = json.RawMessage("[]"), json.RawMessage("1")
-	pj, _ := json.Marshal(base)
-	if err := escreveAtomico(filepath.Join(s.projDir(novo), "projeto.json"), pj, 0o644); err != nil {
-		falha("falha ao salvar o projeto mesclado")
-		return
-	}
-
-	resp := map[string]any{"id": novo, "video": false}
-	if len(finais) == len(req.IDs) {
-		if !s.montando.TryLock() {
-			resp["aviso"] = "projeto criado, mas há uma montagem em andamento: vídeos não juntados"
-		} else {
-			err := juntaVideos(r.Context(), finais, filepath.Join(s.projDir(novo), "curta.mp4"))
-			s.montando.Unlock()
-			if err != nil {
-				resp["aviso"] = "projeto criado, mas não consegui juntar os vídeos: " + err.Error()
-			} else {
-				resp["video"] = true
-			}
-		}
-	} else {
-		resp["aviso"] = "nem todos os projetos têm vídeo final; só as cenas e os clipes foram mesclados"
-	}
-	escreveJSON(w, http.StatusOK, resp)
-}
-
-// juntaVideos concatena vídeos gerados pelo próprio estúdio (mesmo formato), sem recodificar.
-func juntaVideos(ctx context.Context, arquivos []string, saida string) error {
-	var lista strings.Builder
-	for _, a := range arquivos {
-		abs, err := filepath.Abs(a)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(&lista, "file '%s'\n", strings.ReplaceAll(filepath.ToSlash(abs), "'", `'\''`))
-	}
-	lp := saida + ".lista.txt"
-	if err := os.WriteFile(lp, []byte(lista.String()), 0o644); err != nil {
-		return err
-	}
-	defer os.Remove(lp)
-	tmp := saida + ".tmp.mp4"
-	if err := rodaFFmpeg(ctx, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lp, "-c", "copy",
-		"-movflags", "+faststart", tmp); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, saida)
-}
-
 func copiaArquivo(origem, destino string) error {
 	in, err := os.Open(origem)
 	if err != nil {
@@ -446,22 +287,3 @@ func copiaArquivo(origem, destino string) error {
 	return out.Close()
 }
 
-func copiaPasta(origem, destino string) error {
-	if origem == destino {
-		return errors.New("origem e destino iguais")
-	}
-	return filepath.WalkDir(origem, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(origem, p)
-		alvo := filepath.Join(destino, rel)
-		if d.IsDir() {
-			return os.MkdirAll(alvo, 0o755)
-		}
-		if strings.HasSuffix(d.Name(), ".tmp") {
-			return nil
-		}
-		return copiaArquivo(p, alvo)
-	})
-}

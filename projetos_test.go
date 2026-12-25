@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -77,23 +76,9 @@ func TestProjetosCicloDeVida(t *testing.T) {
 		t.Errorf("id malicioso deveria ser recusado, veio %d", w.Code)
 	}
 
-	// renomear e duplicar
+	// renomear
 	if w := pedido(h, "PUT", "/api/projetos/"+novo+"/nome", strings.NewReader(`{"nome":"Renomeado"}`), nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
-	}
-	w = pedido(h, "POST", "/api/projetos/padrao/duplicar", nil, nil)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-	copia := idDe(t, w.Body.Bytes())
-	var achou resumoProjeto
-	for _, p := range listaProj(t, h) {
-		if p.ID == copia {
-			achou = p
-		}
-	}
-	if achou.Nome != "Primeiro (cópia)" || achou.Cenas != 2 {
-		t.Errorf("cópia inesperada: %+v", achou)
 	}
 
 	// excluir o projeto aberto escolhe outro
@@ -110,53 +95,8 @@ func TestProjetosCicloDeVida(t *testing.T) {
 			abertos++
 		}
 	}
-	if len(ps) != 2 || abertos != 1 {
+	if len(ps) != 1 || abertos != 1 {
 		t.Errorf("depois de excluir: %+v", ps)
-	}
-}
-
-func TestMesclarSemVideo(t *testing.T) {
-	s, h := novoServidor(t)
-	pedido(h, "PUT", "/api/projeto", strings.NewReader(`{"nome":"A","estilo":"estilo A","cenas":[{"plano":"a1"},{"plano":"a2"}]}`), nil)
-	os.WriteFile(s.clipePath(2), falsoMP4(), 0o644) // clipe da cena 2 do projeto A
-
-	w := pedido(h, "POST", "/api/projetos", strings.NewReader(`{"nome":"B"}`), nil)
-	b := idDe(t, w.Body.Bytes())
-	pedido(h, "PUT", "/api/projeto", strings.NewReader(`{"nome":"B","cenas":[{"plano":"b1"}]}`), nil)
-	os.WriteFile(s.clipePath(1), falsoMP4(), 0o644) // clipe da cena 1 do projeto B
-
-	w = pedido(h, "POST", "/api/projetos/mesclar", strings.NewReader(fmt.Sprintf(`{"ids":["padrao","%s"],"nome":"A+B"}`, b)), nil)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-	novo := idDe(t, w.Body.Bytes())
-	if !strings.Contains(w.Body.String(), "aviso") {
-		t.Error("sem vídeos finais deveria avisar que só cenas e clipes foram mesclados")
-	}
-	pb, _ := os.ReadFile(filepath.Join(s.projDir(novo), "projeto.json"))
-	var p struct {
-		Nome   string `json:"nome"`
-		Estilo string `json:"estilo"`
-		Cenas  []struct {
-			Plano string `json:"plano"`
-		} `json:"cenas"`
-	}
-	json.Unmarshal(pb, &p)
-	if p.Nome != "A+B" || p.Estilo != "estilo A" || len(p.Cenas) != 3 || p.Cenas[2].Plano != "b1" {
-		t.Fatalf("projeto mesclado inesperado: %s", pb)
-	}
-	// clipes renumerados: A2 -> 2, B1 -> 3; A1 não existia
-	for n, quer := range map[int]bool{1: false, 2: true, 3: true} {
-		_, err := os.Stat(filepath.Join(s.projDir(novo), "clipes", fmt.Sprintf("tomada%d.mp4", n)))
-		if (err == nil) != quer {
-			t.Errorf("tomada%d existe=%v, esperado %v", n, err == nil, quer)
-		}
-	}
-	// validações
-	for _, corpo := range []string{`{"ids":["padrao"],"nome":"x"}`, `{"ids":["padrao","padrao"],"nome":"x"}`, `{"ids":["padrao","nao-existe"],"nome":"x"}`, `{"ids":["padrao","` + b + `"],"nome":" "}`} {
-		if w := pedido(h, "POST", "/api/projetos/mesclar", strings.NewReader(corpo), nil); w.Code != 400 {
-			t.Errorf("%s deveria dar 400, veio %d", corpo, w.Code)
-		}
 	}
 }
 
@@ -185,30 +125,6 @@ func precisaFFmpeg(t *testing.T) {
 		if _, err := exec.LookPath(b); err != nil {
 			t.Skip(b + " ausente")
 		}
-	}
-}
-
-func TestMesclarJuntaVideosFinais(t *testing.T) {
-	precisaFFmpeg(t)
-	s, h := novoServidor(t)
-	mk := func(id string, seg int) {
-		os.MkdirAll(filepath.Join(s.projDir(id), "clipes"), 0o755)
-		pj := filepath.Join(s.projDir(id), "projeto.json")
-		os.WriteFile(pj, []byte(`{"nome":"`+id+`","cenas":[{}]}`), 0o644)
-		geraMP4(t, filepath.Join(s.projDir(id), "clipes", "tomada1.mp4"), "-f", "lavfi", "-i", fmt.Sprintf("testsrc=s=270x480:d=%d:r=24", seg), "-c:v", "libx264", "-pix_fmt", "yuv420p")
-		if err := Montar(context.Background(), s.projDir(id), []int{1}, seg, 270, 480, Mix{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mk("um", 2)
-	mk("dois", 3)
-	w := pedido(h, "POST", "/api/projetos/mesclar", strings.NewReader(`{"ids":["um","dois"],"nome":"Juntos"}`), nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"video":true`) {
-		t.Fatalf("mesclagem com vídeo: %d %s", w.Code, w.Body)
-	}
-	novo := idDe(t, w.Body.Bytes())
-	if d := duracao(t, filepath.Join(s.projDir(novo), "curta.mp4")); d < 4.8 || d > 5.3 {
-		t.Errorf("duração do vídeo mesclado = %.2f s, esperado ~5", d)
 	}
 }
 

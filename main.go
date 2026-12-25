@@ -24,7 +24,7 @@ import (
 var webFS embed.FS
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "endereço de escuta (mantenha em 127.0.0.1)")
+	addr := flag.String("addr", "127.0.0.1:8097", "endereço de escuta (mantenha em 127.0.0.1)")
 	data := flag.String("data", "data", "pasta com projeto, clipes, client_secret.json e token.json")
 	abrir := flag.Bool("abrir", runtime.GOOS == "windows", "abre o navegador ao iniciar")
 	flag.Parse()
