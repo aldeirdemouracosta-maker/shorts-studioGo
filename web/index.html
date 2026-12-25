@@ -50,6 +50,13 @@ textarea{resize:vertical;min-height:84px}
 .sc-botoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .sc-botoes .btn{margin:0;width:100%}
 .sc-botoes .larga{grid-column:1/-1}
+.anim-tela{position:relative;width:fit-content;max-width:100%;margin:8px auto 0;line-height:0}
+.anim-tela canvas{display:block;max-width:100%;max-height:40vh;width:auto;height:auto;cursor:crosshair;touch-action:none;border-radius:6px}
+#anArea{position:absolute;border:2px solid var(--amber);background:rgba(232,162,58,.18);pointer-events:none}
+#modalCorpo label{margin-top:10px}
+#anOque,#anPedido,#anTempo{width:100%}
+#modalX::before,.anim-acoes .btn::before{display:none}
+#modalCorpo .anim-acoes label{margin:0}
 .barra{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:16px}
 .barra .instr{flex:1 1 260px;min-width:0}
 .barra .instr input{width:100%}
@@ -550,7 +557,7 @@ function renderRoteiro(){
       </div>
     </div>
     <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
-    <div class="sc-botoes">${API?`<button class="btn small" data-ia="${i}" ${iaBusy?"disabled":""}>Melhorar com IA</button>`:""}<button class="btn ${API?"ghost ":"larga "}small" data-cp="${i}">Copiar prompt</button></div>
+    <div class="sc-botoes">${API?`<button class="btn small" data-ia="${i}" ${iaBusy?"disabled":""}>Melhorar com IA</button>`:""}<button class="btn ${API?"ghost ":"larga "}small" data-cp="${i}">Copiar prompt</button><button class="btn ghost larga small" data-anim="${i}" title="Copia um quadro e monta o pedido para mover só um trecho dele">Animar trecho</button></div>
     ${ajustesHtml(c,i)}
     <div class="sc-botoes"><label class="btn ghost small" style="text-transform:none;letter-spacing:0;color:var(--ink)">${clips[i]?"Trocar clipe":"Anexar clipe"}<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small ${clips[i]?"larga":""}" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>`;
     g.appendChild(d);
@@ -585,6 +592,7 @@ function renderRoteiro(){
   g.onclick = e=>{
     const b=e.target.closest("[data-cp]"); if(b) return copy(fullPrompt(+b.dataset.cp)+"\n\nNEGATIVO: "+S.negativo);
     const ia=e.target.closest("[data-ia]"); if(ia) return iaMelhora(+ia.dataset.ia);
+    const an=e.target.closest("[data-anim]"); if(an) return abrirAnimar(+an.dataset.anim);
     const m=e.target.closest("[data-mv]"); if(m) return moveCena(+m.dataset.mv, +m.dataset.mv + +m.dataset.d);
     const r=e.target.closest("[data-rmclip]"); if(r) return removeClipe(+r.dataset.rmclip);
     const x=e.target.closest("[data-del]");
@@ -999,6 +1007,65 @@ const BK={
   }
 };
 
+// ---- animar trecho: copia um quadro e monta o pedido para o gerador mover só uma parte (não usa IA) ----
+function pedidoAnimar(area,oque){
+  const mov=oque.trim()||"[describe what should move]";
+  let onde="";
+  if(area){
+    const cx=area.x+area.w/2, cy=area.y+area.h/2, p=v=>Math.round(v*100);
+    const h=cx<1/3?"left":cx>2/3?"right":"center", v=cy<1/3?"top":cy>2/3?"bottom":"middle";
+    onde=` the area in the ${v} ${h} of the frame (about ${p(area.x)}%-${p(area.x+area.w)}% from the left, ${p(area.y)}%-${p(area.y+area.h)}% from the top):`;
+  } else onde=" this:";
+  return `Use the attached image as the first frame. Do not redraw or replace it: keep the composition, characters, clothing, colors and lighting exactly as they are. Animate only${onde} ${mov}. Everything else stays completely still. Locked camera, no zoom, no pan, no new objects.`;
+}
+function abrirAnimar(i){
+  const c=S.cenas[i];
+  const corpo=abreModal("Animar trecho · cena "+(i+1),`
+    <p class="sub">1. Escolha o quadro. 2. Arraste sobre a imagem para marcar o que se mexe. 3. Copie o quadro e o pedido e cole no gerador de vídeo. Nada aqui usa a IA.</p>
+    <div class="anim-tela"><canvas id="anCanvas" width="1" height="1" aria-label="Quadro: arraste para marcar o trecho"></canvas><div id="anArea" hidden></div></div>
+    <p class="sub" id="anSt">Carregando o quadro…</p>
+    <div id="anTempoBox" hidden><label for="anTempo">Momento do clipe: <output id="anTempoV"></output> s</label><input id="anTempo" type="range" min="0" step="0.05"></div>
+    <label for="anOque">O que deve se mexer (em inglês costuma funcionar melhor)</label>
+    <input id="anOque" maxlength="300" placeholder="Ex.: the angel's hand slowly offers the bread">
+    <label for="anPedido">Pedido para o gerador</label><textarea id="anPedido" rows="5"></textarea>
+    <div class="actions anim-acoes"><button class="btn small" id="anCopiaImg" disabled>Copiar quadro</button><button class="btn small" id="anCopiaTxt">Copiar pedido</button><button class="btn ghost small" id="anBaixa" disabled>Baixar quadro</button><button class="btn ghost small" id="anLimpa">Limpar marcação</button><label class="btn ghost small filebtn">Usar outra imagem<input type="file" accept="image/*" id="anArq" hidden></label></div>`);
+  const canvas=$("#anCanvas",corpo), marca=$("#anArea",corpo), st=$("#anSt",corpo);
+  let area=null, ini=null;
+  const escreve=()=>{ $("#anPedido",corpo).value=pedidoAnimar(area,$("#anOque",corpo).value); };
+  const desenha=()=>{ marca.hidden=!area; if(area){ marca.style.left=area.x*100+"%"; marca.style.top=area.y*100+"%"; marca.style.width=area.w*100+"%"; marca.style.height=area.h*100+"%"; } };
+  const mostra=(fonte,w,h)=>{
+    const k=Math.min(1,1920/h); canvas.width=Math.round(w*k); canvas.height=Math.round(h*k);
+    canvas.getContext("2d").drawImage(fonte,0,0,canvas.width,canvas.height);
+    st.textContent=canvas.width+"×"+canvas.height; $("#anCopiaImg",corpo).disabled=$("#anBaixa",corpo).disabled=false;
+  };
+  const imagem=src=>{ const im=new Image(); im.onload=()=>mostra(im,im.naturalWidth,im.naturalHeight); im.onerror=()=>{ st.textContent="Não consegui abrir a imagem."; }; im.src=src; };
+  if(clips[i]){
+    const v=document.createElement("video"), r=$("#anTempo",corpo); v.muted=true; v.preload="auto"; v.playsInline=true;
+    v.onloadedmetadata=()=>{ const fim=Math.max(0,v.duration-0.05); r.max=fim; r.value=fim; $("#anTempoBox",corpo).hidden=false; $("#anTempoV",corpo).textContent=fmtS(fim); v.currentTime=fim; };
+    v.onseeked=()=>mostra(v,v.videoWidth,v.videoHeight);
+    v.onerror=()=>{ st.textContent="Não consegui abrir o clipe."; };
+    r.oninput=()=>{ $("#anTempoV",corpo).textContent=fmtS(+r.value); v.currentTime=+r.value; };
+    v.src=clips[i];
+  } else if(c.capaImg) imagem(c.capaImg);
+  else if(c.capa) imagem(COVERS[c.capa]);
+  else st.textContent="Esta cena ainda não tem clipe nem capa: use “Usar outra imagem”.";
+  const ponto=e=>{ const b=canvas.getBoundingClientRect(); return {x:Math.min(1,Math.max(0,(e.clientX-b.left)/b.width)),y:Math.min(1,Math.max(0,(e.clientY-b.top)/b.height))}; };
+  canvas.onpointerdown=e=>{ e.preventDefault(); ini=ponto(e); canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove=e=>{ if(!ini) return; const p=ponto(e); area={x:Math.min(ini.x,p.x),y:Math.min(ini.y,p.y),w:Math.abs(p.x-ini.x),h:Math.abs(p.y-ini.y)}; desenha(); };
+  canvas.onpointerup=canvas.onpointercancel=()=>{ ini=null; if(area&&(area.w<0.02||area.h<0.02)) area=null; desenha(); escreve(); };
+  $("#anOque",corpo).oninput=escreve;
+  $("#anLimpa",corpo).onclick=()=>{ area=null; desenha(); escreve(); };
+  $("#anArq",corpo).onchange=e=>{ const arq=e.target.files[0]; if(!arq) return; const u=URL.createObjectURL(arq); area=null; desenha(); escreve(); $("#anTempoBox",corpo).hidden=true; imagem(u); };
+  const baixa=()=>{ const a=document.createElement("a"); a.href=canvas.toDataURL("image/png"); a.download="quadro-cena"+(i+1)+".png"; document.body.appendChild(a); a.click(); a.remove(); };
+  $("#anBaixa",corpo).onclick=baixa;
+  $("#anCopiaImg",corpo).onclick=async()=>{
+    try{ await navigator.clipboard.write([new ClipboardItem({"image/png":new Promise(ok=>canvas.toBlob(ok,"image/png"))})]); toast("Quadro copiado"); }
+    catch(e){ baixa(); toast("Não deu para copiar a imagem; baixei o arquivo"); }
+  };
+  $("#anCopiaTxt",corpo).onclick=()=>copy($("#anPedido",corpo).value);
+  escreve();
+}
+
 const hist={sel:[],renomeando:null,mescla:false};
 function fecharModal(){ $("#modal")?.remove(); }
 function abreModal(titulo,corpo){
@@ -1077,7 +1144,7 @@ function abrirAjuda(){
     <dt>Desfazer</dt><dd>O botão <b>Desfazer</b> do topo (ou Ctrl+Z fora de um campo de texto) volta a última edição: textos, status, música, reordenação e exclusão de cena. Um clipe apagado não volta; anexe de novo.</dd>
     <dt>Plano e ação</dt><dd>Os dois textos do alto de cada cena são campos: clique e edite.</dd>
     <dt>Remover clipe, Excluir cena</dt><dd><b>Remover clipe</b> apaga só o vídeo anexado. <b>Excluir cena</b> apaga a cena e o clipe dela (pede um segundo clique) e as cenas seguintes sobem.</dd>
-    <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Melhorar com IA</b> para reescrever o prompt (o pedido opcional fica acima das cenas), <b>Copiar prompt</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
+    <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Melhorar com IA</b> para reescrever o prompt (o pedido opcional fica acima das cenas), <b>Copiar prompt</b> para colar no gerador e <b>Anexar clipe</b>. <b>Animar trecho</b> copia um quadro e monta o pedido para o gerador mover só a parte marcada, sem usar a IA do app para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>
   <dl>
