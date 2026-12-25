@@ -40,19 +40,32 @@ textarea{resize:vertical;min-height:84px}
 .btn.small{padding:5px 10px;font-size:13px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;margin-top:16px}
-.scene{display:grid;grid-template-columns:108px minmax(0,1fr);gap:12px;padding:12px}
+.scene{display:flex;flex-direction:column;gap:10px;padding:12px}
+.sc-topo{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;align-items:start}
+.sc-info{display:grid;gap:4px;min-width:0}
+.sc-cab{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.sc-cab .cn{font-family:var(--mono);font-size:12px;color:var(--amber)}
+.sc-status{display:flex;align-items:center;gap:8px}
+.sc-status select{width:auto;font-size:13px;padding:3px 8px}
+.sc-botoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sc-botoes .btn{margin:0;width:100%}
+.sc-botoes .larga{grid-column:1/-1}
+.barra{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:16px}
+.barra .instr{flex:1 1 260px;min-width:0}
+.barra .instr input{width:100%}
+.barra .actions{margin:0}
 .thumb{aspect-ratio:9/16;border-radius:6px;background:#0c0b0a;border:1px dashed var(--line);overflow:hidden;position:relative;display:grid;place-items:center;color:var(--mute);font-size:12px;text-align:center}
 .thumb img,.thumb video{width:100%;height:100%;object-fit:cover;display:block}
 .thumb .tag{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.7);font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:3px}
-.scene h3{font-family:var(--display);font-size:17px;margin:0}
-.scene .meta{color:var(--mute);font-size:13px;margin:2px 0 8px}
-.scene textarea{min-height:92px;font-size:13px}
+.scene h3{font-family:var(--display);font-size:16px;margin:0}
+.scene textarea{min-height:104px;font-size:13px}
+.scene textarea.meta{min-height:0;resize:none;line-height:1.35;field-sizing:content}
 .status{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-family:var(--mono)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
 .s-gerado .dot{background:var(--amber)} .s-aprovado .dot{background:var(--ok)}
 .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
-@media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.scene{grid-template-columns:84px minmax(0,1fr)}}
+@media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
 .player{aspect-ratio:9/16;max-height:560px;margin:0 auto;background:#000;border-radius:8px;overflow:hidden;display:grid;place-items:center;color:var(--mute)}
 .player video{width:100%;height:100%;object-fit:contain}
 .seq{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap}
@@ -114,7 +127,7 @@ pre{background:#0d0c0b;border:1px solid var(--line);border-radius:6px;padding:12
 .tit{margin:0;display:flex;gap:6px;align-items:center;min-width:0;flex:1}
 .scene .inl{background:transparent;border:1px solid transparent;border-radius:4px;padding:2px 4px;min-width:0;width:100%;font:inherit;color:inherit;cursor:text}
 .scene .inl:hover,.scene .inl:focus{border-color:var(--line);outline:none}
-.scene input.meta{display:block;color:var(--mute);font-size:13px;margin:2px 0 8px}
+.scene .meta{display:block;color:var(--mute);font-size:13px;margin:0}
 .scene textarea{cursor:text}
 .scene select,.scene button,.scene label{cursor:pointer}
 .em-arrasto textarea,.em-arrasto select,.em-arrasto input,.em-arrasto button,.em-arrasto label{pointer-events:none}   /* campos não aceitam "soltar": deixa o cartão receber */
@@ -195,7 +208,7 @@ details.ia-con{border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 details.ia-con summary{cursor:pointer;font-size:13px;color:var(--mute)}
 .ia-nota{font-size:12px;color:var(--mute);margin:0}
 .ia-erro{color:#f0907a}
-details.aj{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+details.aj{border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 details.aj summary{cursor:pointer;font-size:13px;color:var(--mute);list-style:none;display:flex;gap:8px;align-items:center}
 details.aj summary::-webkit-details-marker{display:none}
 details.aj summary::before{content:"▸";color:var(--amber);transition:transform .15s}
@@ -441,7 +454,6 @@ function renderIA(){
     <div><label for="iaProv">Provedor</label><select id="iaProv">${opts}</select></div>
     <div><button class="btn small" id="iaGerar" ${iaBusy?"disabled":""}>${iaBusy?"Pensando…":iaArmado?"Substituir as "+nCenas+" cenas?":"Gerar roteiro"}</button></div>
   </div>
-  <div><label for="iaInstr">Como melhorar um prompt (opcional, usado pelo botão “Melhorar com IA” de cada cena)</label><input id="iaInstr" maxlength="500" value="${esc(iaInstr)}" placeholder="Ex.: mais luz dourada, câmera lenta"></div>
   ${iaMsg?`<p class="ia-nota ${iaMsg.startsWith("!")?"ia-erro":""}" role="status">${esc(iaMsg.replace(/^!/,""))}</p>`:""}
   ${!iaSt.conector?`<p class="ia-nota ia-erro">O conector em Rust não foi encontrado. Compile com <code>cargo build --release</code> na pasta conector-ia.</p>`:""}
   <details class="ia-con" ${pv.tem_chave||!pv.exige_chave?"":"open"}><summary>Conexão com ${esc(pv.nome||"")}</summary>
@@ -456,7 +468,6 @@ function renderIA(){
   const set=(m)=>{ iaMsg=m; renderIA(); };
   $("#iaIdeia").oninput=e=>{ iaIdeia=e.target.value; LS.set("estudio-ia-ideia",iaIdeia); iaArmado=false; };
   $("#iaN").onchange=e=>{ iaN=Math.max(1,Math.min(12,parseInt(e.target.value)||6)); e.target.value=iaN; };
-  $("#iaInstr").oninput=e=>{ iaInstr=e.target.value; };
   $("#iaProv").onchange=e=>{ iaProv=e.target.value; iaMsg=""; iaArmado=false; renderIA(); };
   $("#iaGerar").onclick=()=>iaGerar(tem);
   const campos=()=>{ const o={provedor:iaProv,ativo:true,modelo:$("#iaModelo").value}; if($("#iaChave")&&$("#iaChave").value.trim()) o.chave=$("#iaChave").value; if($("#iaBase")) o.base_url=$("#iaBase").value; return o; };
@@ -510,11 +521,15 @@ function renderRoteiro(){
   <details class="panel ia" id="iaBox" ${iaAberto?"open":""}><summary>Gerar com IA <span class="sub" id="iaResumo"></span></summary><div class="ia-body" id="iaBody"></div></details>
   <div class="panel two">
     <div><label for="estilo">Bloco de estilo (vai no início de todo prompt)</label><textarea id="estilo">${esc(S.estilo)}</textarea></div>
-    <div><label for="neg">Prompt negativo</label><textarea id="neg">${esc(S.negativo)}</textarea>
-      <div class="actions"><button class="btn ghost small" id="addScene">Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button></div></div>
+    <div><label for="neg">Prompt negativo</label><textarea id="neg">${esc(S.negativo)}</textarea></div>
+  </div>
+  <div class="barra">
+    ${API?`<div class="instr"><label for="iaInstr">Pedido para “Melhorar com IA” (opcional)</label><input id="iaInstr" maxlength="500" value="${esc(iaInstr)}" placeholder="Ex.: mais luz dourada, câmera lenta"></div>`:""}
+    <div class="actions"><button class="btn ghost small" id="addScene">Nova cena</button><button class="btn ghost small" id="copyAll">Copiar todos os prompts</button></div>
   </div>
   <div class="grid" id="cenas"></div>`;
   renderIA();
+  if($("#iaInstr")) $("#iaInstr").oninput = e=>{ iaInstr=e.target.value; };
   $("#estilo").oninput = e=>{ S.estilo=e.target.value; save(); };
   $("#neg").oninput = e=>{ S.negativo=e.target.value; save(); };
   $("#addScene").onclick = ()=>{ S.cenas.push({plano:"Novo plano",acao:"Descreva a ação",prompt:"",status:"pendente",capa:null}); save(); renderRoteiro(); stats(); };
@@ -525,19 +540,19 @@ function renderRoteiro(){
   S.cenas.forEach((c,i)=>{
     const d = document.createElement("article"); d.className="panel scene"; d.dataset.i=i;
     const media = clips[i] ? `<video src="${clips[i]}" muted loop playsinline autoplay></video><span class="tag">clipe</span>${c.capaImg?`<img class="capa-mini" src="${c.capaImg}" alt="Capa da cena ${i+1}" title="Capa definida">`:""}` : c.capaImg ? `<img src="${c.capaImg}" alt="Capa da cena ${i+1}"><span class="tag">capa</span>` : c.capa ? `<img src="${COVERS[c.capa]}" alt="Quadro da cena ${i+1}"><span class="tag">exemplo</span>` : `sem clipe`;
-    d.innerHTML = `<div class="thumb">${media}</div>
-    <div>
-      <div class="row" style="justify-content:space-between;gap:6px"><h3 class="tit"><span class="cn">Cena ${i+1} ·</span> <input class="inl" data-pl="${i}" value="${esc(c.plano)}" aria-label="Plano da cena ${i+1}" maxlength="80"></h3>
-        <span class="mover"><button class="btn ghost small mini" data-mv="${i}" data-d="-1" aria-label="Subir a cena ${i+1}" ${i===0?"disabled":""}>↑</button><button class="btn ghost small mini" data-mv="${i}" data-d="1" aria-label="Descer a cena ${i+1}" ${i===S.cenas.length-1?"disabled":""}>↓</button><span class="alca" title="Arraste para reordenar" aria-hidden="true">⠿</span></span></div>
-      <input class="inl meta" data-ac="${i}" value="${esc(c.acao)}" aria-label="Ação da cena ${i+1}" maxlength="200">
-      <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
-      <div class="row" style="margin-top:8px;justify-content:space-between">
-        <span class="status s-${c.status}"><i class="dot"></i>${c.status}</span>
-        <select data-st="${i}" aria-label="Status da cena ${i+1}" style="width:auto"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select>
+    d.innerHTML = `<div class="sc-topo">
+      <div class="thumb">${media}</div>
+      <div class="sc-info">
+        <div class="sc-cab"><span class="cn">Cena ${i+1}</span><span class="mover"><button class="btn ghost small mini" data-mv="${i}" data-d="-1" aria-label="Subir a cena ${i+1}" ${i===0?"disabled":""}>↑</button><button class="btn ghost small mini" data-mv="${i}" data-d="1" aria-label="Descer a cena ${i+1}" ${i===S.cenas.length-1?"disabled":""}>↓</button><span class="alca" title="Arraste para reordenar" aria-hidden="true">⠿</span></span></div>
+        <h3 class="tit"><input class="inl" data-pl="${i}" value="${esc(c.plano)}" aria-label="Plano da cena ${i+1}" maxlength="80"></h3>
+        <textarea class="inl meta" rows="2" data-ac="${i}" aria-label="Ação da cena ${i+1}" maxlength="200">${esc(c.acao)}</textarea>
+        <span class="sc-status status s-${c.status}"><i class="dot"></i><select data-st="${i}" aria-label="Status da cena ${i+1}"><option ${c.status=="pendente"?"selected":""}>pendente</option><option ${c.status=="gerado"?"selected":""}>gerado</option><option ${c.status=="aprovado"?"selected":""}>aprovado</option></select></span>
       </div>
-      ${ajustesHtml(c,i)}
-      <div class="actions"><button class="btn small" data-cp="${i}">Copiar prompt completo</button>${API?`<button class="btn ghost small" data-ia="${i}" ${iaBusy?"disabled":""}>Melhorar com IA</button>`:""}<label class="btn ghost small" style="margin:0;text-transform:none;letter-spacing:0;color:var(--ink)">Anexar clipe<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>
-    </div>`;
+    </div>
+    <textarea aria-label="Prompt da cena ${i+1}" data-i="${i}">${esc(c.prompt)}</textarea>
+    <div class="sc-botoes">${API?`<button class="btn small" data-ia="${i}" ${iaBusy?"disabled":""}>Melhorar com IA</button>`:""}<button class="btn ${API?"ghost ":"larga "}small" data-cp="${i}">Copiar prompt</button></div>
+    ${ajustesHtml(c,i)}
+    <div class="sc-botoes"><label class="btn ghost small" style="text-transform:none;letter-spacing:0;color:var(--ink)">${clips[i]?"Trocar clipe":"Anexar clipe"}<input type="file" accept="video/*" data-f="${i}" hidden></label>${clips[i]?`<button class="btn ghost small" data-rmclip="${i}">Remover clipe</button>`:""}<button class="btn ghost small ${clips[i]?"larga":""}" data-del="${i}" ${S.cenas.length<2?"disabled":""}>Excluir cena</button></div>`;
     g.appendChild(d);
   });
   g.oninput = e=>{
@@ -1062,7 +1077,7 @@ function abrirAjuda(){
     <dt>Desfazer</dt><dd>O botão <b>Desfazer</b> do topo (ou Ctrl+Z fora de um campo de texto) volta a última edição: textos, status, música, reordenação e exclusão de cena. Um clipe apagado não volta; anexe de novo.</dd>
     <dt>Plano e ação</dt><dd>Os dois textos do alto de cada cena são campos: clique e edite.</dd>
     <dt>Remover clipe, Excluir cena</dt><dd><b>Remover clipe</b> apaga só o vídeo anexado. <b>Excluir cena</b> apaga a cena e o clipe dela (pede um segundo clique) e as cenas seguintes sobem.</dd>
-    <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Copiar prompt completo</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
+    <dt>Cada cena</dt><dd>Edite o prompt, mude o status (pendente, gerado, aprovado), use <b>Melhorar com IA</b> para reescrever o prompt (o pedido opcional fica acima das cenas), <b>Copiar prompt</b> para colar no gerador e <b>Anexar clipe</b> para guardar o vídeo gerado.</dd>
   </dl>
   <h3>2 · Clipes e montagem</h3>
   <dl>
